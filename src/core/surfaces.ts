@@ -134,9 +134,6 @@ export const project = (s: Surface, p: Vec3): { readonly u: number; readonly v: 
   return { u: dot(r, s.u), v: dot(r, s.v), d: dot(r, s.n) }
 }
 
-export const surfacePoint = (s: Surface, u: number, v: number): Vec3 =>
-  addScaled(addScaled(s.origin, s.u, u), s.v, v)
-
 export const surfaceCorners = (s: Surface): readonly [Vec3, Vec3, Vec3, Vec3] => {
   const a = s.origin
   const b = addScaled(a, s.u, s.width)

@@ -78,6 +78,8 @@ export class InputManager {
   }
 
   private readonly keyDown = (e: KeyboardEvent): void => {
+    // Обычно мышь по Esc отпускает сам браузер, но полагаться на это нельзя.
+    if (e.code === 'Escape') this.unlock()
     if (!this.locked || !GAME_KEYS.has(e.code)) return
     e.preventDefault()
     if (e.repeat) return

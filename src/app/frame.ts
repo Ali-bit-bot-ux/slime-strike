@@ -2,7 +2,7 @@ import type { Actor, Stats } from '../core/actor'
 import type { Team } from '../core/config'
 import type { Phase } from '../core/events'
 import type { MoveState } from '../core/movement'
-import { bodyHeight, isSubmerged } from '../core/movement'
+import { isSubmerged } from '../core/movement'
 import type { Coverage, PaintField } from '../core/paint'
 import type { Vec3 } from '../core/vec'
 import type { WeaponId, WeaponState } from '../core/weapons'
@@ -83,5 +83,3 @@ export const selfOfActor = (a: Actor): SelfView => ({
   respawnLeft: a.respawnLeft,
   shielded: a.protectLeft > 0,
 })
-
-export const topOf = (v: ActorView): number => v.pos.y + bodyHeight(v.form)

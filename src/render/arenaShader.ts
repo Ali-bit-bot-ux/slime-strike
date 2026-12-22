@@ -157,7 +157,7 @@ export const ARENA_GLOSS_FRAGMENT = /* glsl */ `
   vec3 h = normalize(uSunView + v);
   float sp = pow(max(dot(normal, h), 0.0), 70.0);
   float fr = pow(1.0 - max(dot(normal, v), 0.0), 3.0);
-  outgoingLight += gWet * (smoothstep(0.25, 0.5, sp) * 0.55 + fr * 0.22) * vec3(1.0, 0.96, 0.9);
+  outgoingLight += gWet * (smoothstep(0.35, 0.6, sp) * 0.4 + fr * 0.2) * vec3(1.0, 0.96, 0.9);
 }
 #include <opaque_fragment>
 `
