@@ -1,6 +1,5 @@
-import { BERRY, LIME } from '../core/config'
+import { BERRY, LIME, PAINT } from '../core/config'
 import type { GameEvent } from '../core/events'
-import { PAINT } from '../core/config'
 import { GameView } from '../render/gameView'
 import { Hud } from '../ui/hud'
 import {
@@ -24,6 +23,10 @@ type Mode = 'menu' | 'match' | 'results'
 const MAX_FRAME = 0.1
 const RELOCK_DELAY = 1300
 const RESULT_DELAY = 1400
+
+/** Короткий матч для проверок: ?duration=20. В сборке параметр не действует. */
+const devDuration = (): number | undefined =>
+  import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('duration')) || undefined : undefined
 
 const randomSeed = (): number => Math.floor(Math.random() * 1e6) + 1
 
@@ -141,7 +144,7 @@ export class Game {
   private readonly startSolo = (): void => {
     const { teamSize, difficulty, name } = this.settings
     const team = Math.random() < 0.5 ? LIME : BERRY
-    this.enterMatch(new HostSession({ teamSize, difficulty, seed: randomSeed() }, { id: HOST_ID, name, team }))
+    this.enterMatch(new HostSession({ teamSize, difficulty, seed: randomSeed(), duration: devDuration() }, { id: HOST_ID, name, team }))
   }
 
   private enterMatch(session: Session): void {

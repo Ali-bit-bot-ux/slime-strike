@@ -95,9 +95,10 @@ button, input { font: inherit; color: inherit; }
 .slot kbd { font: inherit; display: inline-block; min-width: 21px; margin-right: 6px; text-align: center; border-radius: 6px; background: var(--ink); color: var(--milk); }
 .slot.on { background: var(--coral); color: var(--milk); transform: translateY(-6px); }
 
-.feed { position: absolute; right: 22px; top: 20px; display: grid; gap: 6px; justify-items: end; }
+.feed { position: absolute; right: 22px; top: 74px; display: grid; gap: 6px; justify-items: end; }
 .line { padding: 5px 12px; font-weight: 600; font-size: 15px; color: var(--milk); background: rgb(43 18 32 / 0.82); border-radius: 10px; transition: opacity 0.35s; }
 .line b { font-weight: 800; }
+.line i { margin: 0 8px; padding: 1px 8px 2px; font-style: normal; font-weight: 700; font-size: 14px; border-radius: 7px; background: var(--milk); color: var(--ink); }
 .line.mine { background: var(--ink); outline: 2px solid var(--milk); }
 .line.gone { opacity: 0; }
 

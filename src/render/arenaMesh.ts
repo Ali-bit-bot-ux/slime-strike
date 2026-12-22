@@ -1,10 +1,10 @@
 import type { Texture } from 'three'
 import {
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   Color,
   DataTexture,
-  DoubleSide,
   LinearFilter,
   Mesh,
   MeshToonMaterial,
@@ -182,7 +182,8 @@ export class ArenaMesh {
 
   private material(ao: Texture): MeshToonMaterial {
     const mat = new MeshToonMaterial({ gradientMap: TOON_RAMP })
-    mat.shadowSide = DoubleSide
+    // Тень отбрасывают только грани спиной к солнцу: освещённые не затеняют сами себя.
+    mat.shadowSide = BackSide
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         uPaint: { value: this.paintTex },

@@ -151,7 +151,7 @@ export const ARENA_MAP_FRAGMENT = /* glsl */ `
     vec2 lump = vec2(vnoise(vWorld.xz * 3.1 + 5.0) - 0.5, vnoise(vWorld.zx * 3.1 + 1.0) - 0.5);
     gPaintNormal = (vU * ((hl - hr) * 0.55 + lump.x * 0.35) + vV * ((hd - hu) * 0.55 + lump.y * 0.35)) * wet;
     float ao = texture2D(uAO, clamp(vPaint, vRect.xy + 2.0, vRect.zw - 2.0) / uAtlas).r;
-    c *= mix(vec3(0.5, 0.36, 0.42), vec3(1.0), ao);
+    c *= mix(vec3(0.62, 0.5, 0.56), vec3(1.0), ao);
   }
   c = mix(c, uInk, ink);
   diffuseColor.rgb = c;

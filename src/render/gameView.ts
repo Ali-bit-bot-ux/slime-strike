@@ -78,7 +78,7 @@ export class GameView {
   }
 
   private addLights(): void {
-    const sun = new DirectionalLight('#fff1dc', 2.05)
+    const sun = new DirectionalLight('#fff1dc', 1.45)
     sun.position.copy(SUN)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
@@ -91,7 +91,7 @@ export class GameView {
     cam.far = 75
     sun.shadow.bias = -0.0006
     sun.shadow.normalBias = 0.035
-    this.scene.add(sun, new HemisphereLight('#fff4ee', '#e9a090', 0.95), new AmbientLight('#ffe3e0', 0.5))
+    this.scene.add(sun, new HemisphereLight('#fff4ee', '#eeb0a2', 1.2), new AmbientLight('#ffe8e4', 0.82))
   }
 
   private readonly resize = (): void => {
@@ -114,7 +114,7 @@ export class GameView {
     this.syncJellies(frame, dt, mode)
     this.placeCamera(frame.self, dt, mode)
     for (const e of events) this.play(e, frame, mode)
-    this.effects.update(dt)
+    this.effects.update(dt, this.camera.position)
     this.arena.sync(frame.paint)
     this.tags.update(mode === 'play' ? frame.actors : [], frame.self.team, this.camera)
     this.camera.updateMatrixWorld()

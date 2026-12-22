@@ -93,7 +93,7 @@ export class Effects {
   constructor() {
     this.drops = Array.from({ length: DROPS }, () => ({ life: 0, max: 1, size: 0, pos: new Vector3(), vel: new Vector3() }))
     this.streaks = Array.from({ length: STREAKS }, () => ({ life: 0, max: 1, width: 0, from: new Vector3(), to: new Vector3() }))
-    this.dropMesh = new InstancedMesh(new SphereGeometry(1, 8, 6), new MeshToonMaterial({ gradientMap: TOON_RAMP }), DROPS)
+    this.dropMesh = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshToonMaterial({ gradientMap: TOON_RAMP }), DROPS)
     this.streakMesh = new InstancedMesh(new CylinderGeometry(0.35, 1, 1, 7), new MeshBasicMaterial(), STREAKS)
     for (const mesh of [this.dropMesh, this.streakMesh]) {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage)
@@ -168,8 +168,8 @@ export class Effects {
     w.sprite.visible = true
   }
 
-  update(dt: number): void {
-    this.updateDrops(dt)
+  update(dt: number, eye: Vector3): void {
+    this.updateDrops(dt, eye)
     this.updateStreaks(dt)
     for (const w of this.words) {
       if (w.life <= 0) continue
@@ -183,7 +183,7 @@ export class Effects {
     }
   }
 
-  private updateDrops(dt: number): void {
+  private updateDrops(dt: number, eye: Vector3): void {
     this.drops.forEach((d, i) => {
       if (d.max === 0) return
       d.life -= dt
@@ -194,7 +194,9 @@ export class Effects {
       }
       d.vel.y -= 16 * dt
       d.pos.addScaledVector(d.vel, dt)
-      const k = d.size * Math.min(1, (d.life / d.max) * 1.8)
+      // Вплотную к камере капли мельче, чтобы не закрывать прицел.
+      const near = Math.min(1, d.pos.distanceTo(eye) / 3.5)
+      const k = d.size * near * Math.min(1, (d.life / d.max) * 1.8)
       const stretch = 1 + Math.min(1.4, d.vel.length() * 0.09)
       this.q.setFromUnitVectors(UP, this.a.copy(d.vel).normalize())
       this.dropMesh.setMatrixAt(i, this.m.compose(d.pos, this.q, this.s.set(k, k * stretch, k)))

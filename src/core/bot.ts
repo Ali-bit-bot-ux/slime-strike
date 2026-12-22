@@ -25,7 +25,7 @@ export interface BotSkill {
 
 export const SKILLS: Readonly<Record<Difficulty, BotSkill>> = {
   easy: { reaction: 0.75, turnSpeed: 3.2, wobble: 0.95, sight: 17, headShare: 0 },
-  normal: { reaction: 0.45, turnSpeed: 5, wobble: 0.6, sight: 22, headShare: 0.1 },
+  normal: { reaction: 0.5, turnSpeed: 4.6, wobble: 0.74, sight: 21, headShare: 0.08 },
   hard: { reaction: 0.24, turnSpeed: 8.5, wobble: 0.32, sight: 30, headShare: 0.3 },
 }
 

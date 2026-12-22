@@ -18,7 +18,7 @@ export interface MatchSetup {
   readonly teamSize: number
   readonly difficulty: Difficulty
   readonly seed: number
-  readonly duration?: number
+  readonly duration?: number | undefined
 }
 
 export const HOST_ID = 1

@@ -3,13 +3,14 @@ import { MATCH, PLAYER } from '../core/config'
 import type { GameEvent } from '../core/events'
 import { wrapAngle } from '../core/vec'
 import { WEAPONS, currentSpread } from '../core/weapons'
-import { TEAM_HEX, TEAM_NAME } from '../render/palette'
+import { TEAM_HEX, TEAM_LIGHT, TEAM_NAME } from '../render/palette'
 import { clock, h, percent, setText, setVar } from './dom'
 
 const FEED_LIFE = 5
 const FOV_SCALE = 0.5 / Math.tan((72 * Math.PI) / 360)
 
-const POP_PHRASES: readonly string[] = ['расплескал', 'превратил в лужу', 'размазал', 'пустил на кисель', 'лопнул', 'растопил']
+/** Звук вместо глагола: имена игроков не нужно склонять. */
+const POP_SOUNDS: readonly string[] = ['шлёп', 'плюх', 'чвяк', 'хлюп', 'бульк', 'плямс']
 
 interface FeedLine {
   readonly el: HTMLElement
@@ -104,10 +105,10 @@ export class Hud {
     const to = f.actors.find((a) => a.id === e.to)
     if (!by || !to) return
     if (e.by === f.self.id) this.hitMarker(e.head, true)
-    const phrase = POP_PHRASES[this.phraseAt++ % POP_PHRASES.length]!
-    const name = (a: typeof by) => h('b', { text: a.name, attrs: { style: `color:${TEAM_HEX[a.team]}` } })
+    const sound = e.head ? 'прямо в глаз' : POP_SOUNDS[this.phraseAt++ % POP_SOUNDS.length]!
+    const name = (a: typeof by) => h('b', { text: a.name, attrs: { style: `color:${TEAM_LIGHT[a.team]}` } })
     const mine = e.by === f.self.id || e.to === f.self.id
-    const el = h('div', { class: `line${mine ? ' mine' : ''}` }, [name(by), ` ${phrase}${e.head ? ' в глаз' : ''} `, name(to)])
+    const el = h('div', { class: `line${mine ? ' mine' : ''}` }, [name(by), h('i', { text: sound }), name(to)])
     this.feed.append(el)
     this.lines.push({ el, left: FEED_LIFE })
     if (this.lines.length > 5) this.lines.shift()!.el.remove()

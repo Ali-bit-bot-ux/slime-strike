@@ -15,14 +15,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { INK } from './palette'
 
 const makeRamp = (): DataTexture => {
-  const tex = new DataTexture(new Uint8Array([120, 150, 215, 255]), 4, 1, RedFormat)
+  const tex = new DataTexture(new Uint8Array([0, 0, 180, 255]), 4, 1, RedFormat)
   tex.minFilter = NearestFilter
   tex.magFilter = NearestFilter
   tex.needsUpdate = true
   return tex
 }
 
-/** Ступенчатый свет: четыре тона вместо плавного перехода. */
+/** Ступенчатый свет: тень, полутон и свет. Грани спиной к солнцу всегда в тени, поэтому рябь на них невозможна. */
 export const TOON_RAMP = makeRamp()
 
 export const toonMaterial = (): MeshToonMaterial => new MeshToonMaterial({ vertexColors: true, gradientMap: TOON_RAMP })
