@@ -4,11 +4,11 @@ import type { Team } from '../core/config'
 import { TEAMS } from '../core/config'
 import type { Coverage } from '../core/paint'
 import type { MatchResult } from '../core/world'
+import { NAME_LIMIT } from '../net/names'
 import { TEAM_HEX, TEAM_NAME } from '../render/palette'
 import { h, percent } from './dom'
 import { logo } from './logo'
 import type { Settings } from './settings'
-import { NAME_LIMIT } from './settings'
 
 type Act = () => void
 
@@ -130,12 +130,13 @@ export const helpScreen = (back: Act): HTMLElement =>
     button('Понятно', back, 'main'),
   ])
 
-export const joinScreen = (code: string, join: (code: string) => void, back: Act): HTMLElement => {
+export const joinScreen = (code: string, s: Settings, change: Change, join: (code: string) => void, back: Act): HTMLElement => {
   const input = h('input', { attrs: { placeholder: 'Например, K7PMXQ', autocomplete: 'off', spellcheck: 'false', maxlength: '200' } })
   input.value = code
   const go = () => join(input.value)
   input.addEventListener('keydown', (e) => e.key === 'Enter' && go())
-  return panel('Войти в комнату', [
+  return panel(code ? 'Вас зовут в комнату' : 'Войти в комнату', [
+    nameField(s, change),
     h('label', { class: 'field' }, ['Код или ссылка', input]),
     h('div', { class: 'row' }, [button('Войти', go, 'main'), button('Назад', back)]),
   ])
@@ -148,6 +149,10 @@ export const pauseScreen = (online: boolean, resume: Act, settings: Act, leave: 
     button('Настройки', settings),
     button('Выйти в меню', leave),
   ])
+
+/** Матч уже идёт, но мышь ещё не захвачена. */
+export const readyScreen = (go: Act): HTMLElement =>
+  panel('Матч начался', [h('p', { text: 'Нажмите кнопку, чтобы управлять желейкой мышью.' }), button('В бой', go, 'main')])
 
 export const messageScreen = (title: string, text: string, act: string, done: Act): HTMLElement =>
   panel(title, [h('p', { text }), button(act, done, 'main')])
@@ -243,6 +248,8 @@ const scoreTable = (actors: readonly ActorView[], cells: number): HTMLElement =>
 
 export interface ResultActions {
   readonly again: Act | null
+  /** Вернуть всех в лобби: только для создателя комнаты. */
+  readonly lobby: Act | null
   readonly leave: Act
 }
 
@@ -257,6 +264,7 @@ export const resultScreen = (r: MatchResult, team: Team, actors: readonly ActorV
     a.again ? null : h('p', { class: 'hint', text: 'Создатель комнаты может начать новый матч.' }),
     h('div', { class: 'row' }, [
       ...(a.again ? [button('Ещё матч', a.again, 'main')] : []),
+      ...(a.lobby ? [button('В комнату', a.lobby)] : []),
       button('Выйти в меню', a.leave),
     ]),
   ], true)

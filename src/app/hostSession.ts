@@ -28,7 +28,9 @@ export class HostSession implements Session {
   readonly selfId: number
   readonly world: World
   readonly squad: BotSquad
-  private events: readonly GameEvent[] = []
+  private events: readonly GameEvent[]
+  /** Комната по сети рассылает эти же события гостям. */
+  onTick: ((events: readonly GameEvent[]) => void) | null = null
 
   /** self = null — показательный матч ботов для фона меню. */
   constructor(setup: MatchSetup, self: HumanSlot | null, guests: readonly HumanSlot[] = []) {
@@ -39,11 +41,14 @@ export class HostSession implements Session {
     this.squad.fill(setup.teamSize)
     this.selfId = self?.id ?? this.world.actors[0]!.id
     this.world.start()
+    this.events = this.world.drainEvents()
   }
 
   update(dt: number, input: PlayerInput): void {
     this.world.step(dt, (a, d) => (a.control === 'local' ? input : this.squad.input(a, d)))
-    this.events = [...this.events, ...this.world.drainEvents()]
+    const fresh = this.world.drainEvents()
+    this.events = [...this.events, ...fresh]
+    this.onTick?.(fresh)
   }
 
   private view(a: Actor): ActorView {
@@ -73,6 +78,7 @@ export class HostSession implements Session {
   }
 
   dispose(): void {
+    this.onTick = null
     this.events = []
   }
 }

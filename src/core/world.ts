@@ -158,12 +158,19 @@ export class World {
     if (!a || !a.alive || a.control !== 'remote') return
     this.table.set(id, { ...a, move, yaw, pitch, weapon: { ...a.weapon, current: weapon } })
     this.histories.get(id)!.push(this.time, poseOf(move))
+    if (move.form === 'slime' && a.move.form !== 'slime') this.emit({ k: 'move', id, what: 'enter' })
+    if (move.form === 'exiting' && a.move.form === 'slime') this.emit({ k: 'move', id, what: 'leave' })
   }
 
   /** Возвращает игрока туда, где его видит создатель комнаты. */
   correctRemote(id: number): void {
     const a = this.table.get(id)
     if (a) this.table.set(id, { ...a, epoch: a.epoch + 1 })
+  }
+
+  /** Игрок по сети начал перезарядку: остальным нужен звук. */
+  noteReload(id: number): void {
+    if (this.table.get(id)?.alive) this.emit({ k: 'reload', id })
   }
 
   /** Выстрел игрока по сети: viewTime — момент, который он видел на экране. */

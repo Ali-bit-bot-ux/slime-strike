@@ -1,5 +1,6 @@
 import type { Difficulty } from '../core/bot'
 import { clamp } from '../core/vec'
+import { cleanName } from '../net/names'
 
 export interface Settings {
   readonly name: string
@@ -11,7 +12,6 @@ export interface Settings {
 }
 
 const KEY = 'slime-strike:settings'
-export const NAME_LIMIT = 16
 const FUNNY = ['Желешка', 'Плюх', 'Кисельник', 'Брызгун', 'Мармелад', 'Шлёпик', 'Липучка']
 
 const DEFAULTS: Settings = {
@@ -25,12 +25,6 @@ const DEFAULTS: Settings = {
 
 const numberIn = (v: unknown, lo: number, hi: number, or: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : or
-
-export const cleanName = (raw: unknown): string => {
-  if (typeof raw !== 'string') return ''
-  // Управляющие и невидимые символы ломают строку в таблице счёта.
-  return raw.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, NAME_LIMIT)
-}
 
 export const parseSettings = (raw: unknown): Settings => {
   const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>

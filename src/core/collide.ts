@@ -84,6 +84,9 @@ const supportHeight = (map: ArenaMap, p: Vec3, step: number, below = 0): Support
   return best
 }
 
+/** Опора прямо под ногами: так создатель комнаты сам определяет, на чём стоит игрок по сети. */
+export const groundUnder = (map: ArenaMap, p: Vec3): number => supportHeight(map, p, 0.08, 0.08)?.solid ?? -1
+
 const ceilingAbove = (map: ArenaMap, p: Vec3, height: number, dy: number): number | null => {
   let best: number | null = null
   for (const s of map.solids) {

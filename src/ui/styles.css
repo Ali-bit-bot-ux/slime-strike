@@ -75,7 +75,7 @@ button, input { font: inherit; color: inherit; }
 
 .card { background: var(--milk); border: var(--line); border-radius: 16px; }
 .bottom { position: absolute; left: 24px; right: 24px; bottom: 22px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; }
-.hp { position: relative; justify-self: start; width: 218px; padding: 7px 16px 8px; overflow: hidden; display: flex; align-items: baseline; justify-content: space-between; }
+.hp { position: relative; background: #6b4658; justify-self: start; width: 218px; padding: 7px 16px 8px; overflow: hidden; display: flex; align-items: baseline; justify-content: space-between; }
 .hp-fill { position: absolute; inset: 0; background: var(--team); transform-origin: left; transform: scaleX(var(--k, 1)); transition: transform 0.12s; }
 .hp small, .hp b { position: relative; }
 .hp small { font-weight: 700; font-size: 15px; }
@@ -103,7 +103,7 @@ button, input { font: inherit; color: inherit; }
 .line.gone { opacity: 0; }
 
 .big { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font-weight: 900; font-size: 88px; line-height: 1; color: var(--milk); -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; }
-.big.long { font-size: 42px; -webkit-text-stroke-width: 9px; }
+.big.long { top: 64%; font-size: 38px; -webkit-text-stroke-width: 9px; }
 .tip { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); max-width: 90vw; padding: 7px 16px; font-weight: 600; font-size: 16px; text-align: center; color: var(--milk); background: rgb(43 18 32 / 0.82); border-radius: 12px; }
 .tip:empty { display: none; }
 .goo { position: absolute; inset: 0; opacity: var(--k, 0); transition: opacity 0.2s; background:
