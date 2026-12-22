@@ -28,7 +28,8 @@ const NAMES: readonly string[] = [
 let sharedNav: NavGraph | null = null
 const getNav = (): NavGraph => (sharedNav ??= buildNav(getArena().map))
 
-const BOT_ID_FROM = 100
+/** Далеко от номеров людей, чтобы бот не занял чужое место. */
+const BOT_ID_FROM = 500000
 
 /** Отряд ботов: заполняет пустые места и управляет каждым. */
 export class BotSquad {

@@ -172,6 +172,41 @@ describe('матч по сети', () => {
     expect(g.session!.frame().actors).toHaveLength(4)
   })
 
+  it('третьему в матче двух людей места хватает: команды растут', () => {
+    const b = open(1)
+    b.join('Второй')
+    b.host.startMatch(8)
+    b.run(4)
+    const g = b.join('Третий')
+    const world = b.host.session!.world
+    expect(g.ended).toBeNull()
+    expect(world.actor(g.room.selfId)!.control).toBe('remote')
+    expect([world.teamCount(LIME), world.teamCount(BERRY)]).toEqual([2, 2])
+  })
+
+  it('вошедший на экране итогов ждёт в лобби и попадает в следующий матч', () => {
+    const b = open(2)
+    b.host.startMatch(8, 2)
+    b.run(6)
+    const before = b.host.session!.world.paint.hash()
+    const g = b.join('Поздний')
+    expect(g.session).toBeNull()
+    expect(g.lobby!.members).toHaveLength(2)
+    expect(b.host.session!.world.paint.hash()).toBe(before)
+    b.host.startMatch(9)
+    expect(g.session).not.toBeNull()
+  })
+
+  it('уход гостя после финала не меняет счёт', () => {
+    const b = open(2)
+    const g = b.join()
+    b.host.startMatch(8, 2)
+    b.run(6)
+    const before = b.host.session!.world.paint.hash()
+    g.room.leave()
+    expect(b.host.session!.world.paint.hash()).toBe(before)
+  })
+
   it('ушедшего заменяет бот', () => {
     const b = open(1)
     const g = b.join()
@@ -256,6 +291,65 @@ describe('разрывы связи', () => {
     const g = b.join()
     b.host.startMatch(1)
     vi.advanceTimersByTime(10000)
+    expect(g.ended).toBe('lost')
+    vi.useRealTimers()
+  })
+
+  it('молчаливые соединения не занимают комнату', () => {
+    vi.useFakeTimers()
+    const b = open()
+    const closed: number[] = []
+    for (let i = 0; i < 14; i++) {
+      const [near, far] = memoryPair()
+      near.onClose = () => closed.push(i)
+      b.transport.onLink!(far)
+    }
+    expect(closed).toEqual([12, 13])
+    b.time += 10
+    vi.advanceTimersByTime(2100)
+    expect(closed).toHaveLength(14)
+    vi.useRealTimers()
+    expect(b.join().lobby).not.toBeNull()
+  })
+
+  it('поток просьб не разоряет создателя и не выкидывает честных', () => {
+    const b = open(2)
+    const bad = b.join('Вредина')
+    const good = b.join('Честный')
+    let lobbies = 0
+    b.host.onChange = () => lobbies++
+    for (let i = 0; i < 100; i++) bad.link.send('{"t":"swap"}')
+    expect(lobbies).toBeLessThanOrEqual(1)
+    b.host.startMatch(3)
+    b.run(4)
+    let sent = 0
+    const real = bad.link.onMessage!
+    bad.link.onMessage = (m) => (sent++, real(m))
+    for (let i = 0; i < 50; i++) bad.link.send('{"t":"resync"}')
+    expect(sent).toBeLessThanOrEqual(3)
+    for (let k = 0; k < 5; k++) {
+      for (let i = 0; i < 150; i++) bad.link.send('{"t":"reload"}')
+      b.run(1)
+    }
+    expect(good.ended).toBeNull()
+    expect(good.session!.frame().paint.hash()).toBe(b.host.session!.world.paint.hash())
+  })
+
+  it('частые входы и выходы не отдают место живого игрока боту', () => {
+    const b = open(1)
+    for (let i = 0; i < 120; i++) b.join().room.leave()
+    const g = b.join('Живой')
+    b.host.startMatch(3)
+    b.run(4)
+    expect(b.host.session!.world.actor(g.room.selfId)!.control).toBe('remote')
+  })
+
+  it('без приветствия от создателя вход прекращается', () => {
+    vi.useFakeTimers()
+    open()
+    const [near] = memoryPair()
+    const g = new Guest(near, 'Ждун')
+    vi.advanceTimersByTime(12000)
     expect(g.ended).toBe('lost')
     vi.useRealTimers()
   })

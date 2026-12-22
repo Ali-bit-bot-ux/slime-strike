@@ -171,7 +171,8 @@ const sky = (): Mesh => {
       }`,
   })
   const m = new Mesh(new SphereGeometry(300, 32, 20), mat)
-  m.renderOrder = -1
+  // Небо последним: большая его часть уже закрыта.
+  m.renderOrder = 1
   return m
 }
 

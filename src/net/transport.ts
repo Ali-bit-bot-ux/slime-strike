@@ -5,7 +5,8 @@ export interface Link {
   /** Очередь на отправку забита: снимки можно пропустить. */
   readonly congested: boolean
   onMessage: ((data: unknown) => void) | null
-  onClose: (() => void) | null
+  /** lost — связь пропала, а не закрыта собеседником. */
+  onClose: ((lost: boolean) => void) | null
 }
 
 export type NetFailure = 'not-found' | 'network' | 'timeout' | 'unsupported' | 'unknown'
@@ -42,7 +43,7 @@ export const memoryPair = (): readonly [Link, Link] => {
       if (!this.open) return
       this.open = false
       this.peer?.close()
-      this.onClose?.()
+      this.onClose?.(false)
     },
   })
   const a = make()

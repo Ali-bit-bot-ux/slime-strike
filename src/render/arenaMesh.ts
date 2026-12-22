@@ -6,15 +6,19 @@ import {
   Color,
   DataTexture,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshToonMaterial,
+  RGBAFormat,
   RGFormat,
   RedFormat,
+  RepeatWrapping,
   Vector2,
   Vector3,
 } from 'three'
 import type { ArenaMap, BoxSolid, Look, RampSolid, Solid } from '../core/map'
 import type { PaintField } from '../core/paint'
+import { createRng } from '../core/rng'
 import type { SurfaceSet } from '../core/surfaces'
 import { surfaceCorners } from '../core/surfaces'
 import type { Vec3 } from '../core/vec'
@@ -34,6 +38,20 @@ import { TOON_RAMP } from './toon'
 const LOOK_INDEX: Readonly<Record<Look, number>> = { cloth: 0, wafer: 1, choco: 2, sugar: 3, board: 4, cookie: 5 }
 const BASE = [HEX.cream, HEX.wafer, HEX.choco, HEX.sugar, HEX.board, HEX.cookie]
 const LINE = [HEX.check, HEX.waferLine, HEX.chocoLine, HEX.sugarLine, HEX.boardLine, HEX.chip]
+
+/** Шум 256×256 в четырёх независимых каналах, повторяется без швов. */
+const noiseTexture = (): DataTexture => {
+  const rng = createRng(77)
+  const data = Uint8Array.from({ length: 256 * 256 * 4 }, () => Math.floor(rng() * 256))
+  const tex = new DataTexture(data, 256, 256, RGBAFormat)
+  tex.wrapS = RepeatWrapping
+  tex.wrapT = RepeatWrapping
+  tex.magFilter = LinearFilter
+  tex.minFilter = LinearMipmapLinearFilter
+  tex.generateMipmaps = true
+  tex.needsUpdate = true
+  return tex
+}
 
 interface Quad {
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3]
@@ -178,16 +196,20 @@ export class ArenaMesh {
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
+    // Арена закрывает почти весь экран: рисуем её первой, чтобы не красить пиксели дважды.
+    this.mesh.renderOrder = -2
   }
 
   private material(ao: Texture): MeshToonMaterial {
     const mat = new MeshToonMaterial({ gradientMap: TOON_RAMP })
+    const noise = noiseTexture()
     // Тень отбрасывают только грани спиной к солнцу: освещённые не затеняют сами себя.
     mat.shadowSide = BackSide
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         uPaint: { value: this.paintTex },
         uAO: { value: ao },
+        uNoise: { value: noise },
         uAtlas: { value: new Vector2(this.set.atlasW, this.set.atlasH) },
         uTeamA: { value: new Color(TEAM_HEX[1]) },
         uTeamB: { value: new Color(TEAM_HEX[2]) },

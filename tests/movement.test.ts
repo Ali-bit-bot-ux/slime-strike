@@ -180,13 +180,14 @@ describe('карта не ловит игрока', () => {
         6,
         env,
       )
-      for (const s of r.path) {
-        for (const b of env.map.solids) {
-          if (b.type !== 'box') continue
+      const stuck = r.path.flatMap((s) =>
+        env.map.solids.filter((b) => {
+          if (b.type !== 'box') return false
           const inside = s.pos.x > b.min.x - 0.34 && s.pos.x < b.max.x + 0.34 && s.pos.z > b.min.z - 0.34 && s.pos.z < b.max.z + 0.34
-          expect(inside && s.pos.y + 1.6 > b.min.y && s.pos.y < b.max.y - 0.05, `тело ${b.id}`).toBe(false)
-        }
-      }
+          return inside && s.pos.y + 1.6 > b.min.y && s.pos.y < b.max.y - 0.05
+        }),
+      )
+      expect(stuck.map((b) => b.id)).toEqual([])
       expect(distanceXZ(r.state.pos, vec(0, 0, 0))).toBeLessThan(28)
     }
   })

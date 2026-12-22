@@ -9,6 +9,8 @@ import { TOON_RAMP, outlineMaterial, paintPart } from './toon'
 import type { WeaponModel } from './weaponModels'
 import { createWeaponModel } from './weaponModels'
 
+const HAND = paintPart(new SphereGeometry(0.062, 18, 14), '#ffffff')
+const HAND_INK = outlineMaterial(0.0035)
 const REST = new Vector3(0.235, -0.225, -0.6)
 
 /** Оружие и желейные ручки от первого лица. Рисуется отдельным проходом поверх мира. */
@@ -18,6 +20,7 @@ export class ViewModel {
   private readonly rig = new Group()
   private guns: readonly WeaponModel[] = []
   private team: Team | null = null
+  private skin: MeshToonMaterial | null = null
   private kick = 0
   private bob = 0
   private swayX = 0
@@ -36,11 +39,11 @@ export class ViewModel {
     this.team = team
     this.rig.clear()
     const skin = new MeshToonMaterial({ color: TEAM_HEX[team], gradientMap: TOON_RAMP, emissive: TEAM_HEX[team], emissiveIntensity: 0.12 })
-    const handGeo = paintPart(new SphereGeometry(0.062, 18, 14), '#ffffff')
-    const ink = outlineMaterial(0.0035)
+    this.skin?.dispose()
+    this.skin = skin
     for (const [x, y, z] of [[0.005, -0.115, 0.12], [-0.01, -0.075, -0.2]] as const) {
-      for (const mat of [skin, ink]) {
-        const hand = new Mesh(handGeo, mat)
+      for (const mat of [skin, HAND_INK]) {
+        const hand = new Mesh(HAND, mat)
         hand.position.set(x, y, z)
         hand.scale.set(1, 0.9, 1.15)
         this.rig.add(hand)

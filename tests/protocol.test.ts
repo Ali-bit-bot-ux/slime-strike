@@ -82,6 +82,13 @@ describe('события', () => {
     for (const e of all) expect(eventFromWire(JSON.parse(JSON.stringify(eventToWire(e))))).toEqual(e)
   })
 
+  it('бомба из клякс не принимается', () => {
+    const stamps = Array.from({ length: 250 }, () => ({ x: 0, y: 0, z: 0, r: 60, seed: 0, team: 1 as const }))
+    const bomb: HostMessage = { t: 'events', list: [1, 2, 3].map(() => ({ k: 'paint' as const, stamps })) }
+    expect(decodeHost(encodeHost(bomb))).toBeNull()
+    expect(decodeHost(encodeHost({ t: 'events', list: [{ k: 'paint', stamps }] }))).not.toBeNull()
+  })
+
   it('отвергают мусор', () => {
     const junk = [null, 5, [], ['z', 1], ['p', [[1, 2, 3]]], ['p', [[0, 0, 0, 9999, 1, 1]]], ['p', [[0, 0, 0, 5, 1, 3]]], ['h', 1, 2, -5, 0], ['f', 9], ['m', 1, 77], ['s', 1, 0, [0, 0], []]]
     for (const j of junk) expect(eventFromWire(j)).toBeNull()

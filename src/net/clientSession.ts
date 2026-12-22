@@ -73,7 +73,7 @@ export class ClientSession implements Session {
     this.snap = s
     for (const a of s.actors) {
       if (a.id === this.selfId) this.adoptSelf(a)
-      else this.trackOf(a.id).push(s.time, a)
+      else if (this.roster.has(a.id)) this.trackOf(a.id).push(s.time, a)
     }
   }
 

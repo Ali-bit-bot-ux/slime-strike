@@ -1,3 +1,4 @@
+import { SoundDirector } from '../audio/director'
 import type { PlayerInput } from '../core/actor'
 import { BERRY, LIME, PAINT } from '../core/config'
 import type { GameEvent } from '../core/events'
@@ -34,9 +35,11 @@ export class Game implements Stage {
   private paused = false
   private last = performance.now()
   private lastDraw = performance.now()
+  private relock = 0
   private frameNow: Frame
   private readonly view: GameView
   private readonly hud: Hud
+  private readonly sound = new SoundDirector()
   private readonly input: InputManager
   private readonly rooms: RoomFlow
   private readonly ui: HTMLElement
@@ -48,6 +51,7 @@ export class Game implements Stage {
     this.rooms = new RoomFlow(this)
     this.input = new InputManager(canvas, (locked) => this.onLock(locked))
     this.input.sensitivity = this.settings.sensitivity
+    this.sound.setVolumes(this.settings.sound, this.settings.music)
     this.session = this.demo()
     this.frameNow = this.session.frame()
     canvas.addEventListener('click', () => {
@@ -62,6 +66,11 @@ export class Game implements Stage {
     else this.showMenu()
     requestAnimationFrame(this.loop)
     startTicker(this.backgroundTick)
+    // Ссылку-приглашение вставили в уже открытую вкладку: страница при этом не перезагружается.
+    window.addEventListener('hashchange', () => {
+      const invite = invitedCode()
+      if (invite && !this.inMatch && !this.rooms.active) this.rooms.askCode(invite)
+    })
   }
 
   get inMatch(): boolean {
@@ -79,9 +88,12 @@ export class Game implements Stage {
     requestAnimationFrame(this.loop)
     this.lastDraw = performance.now()
     const { events, dt } = this.advance(now)
-    const playing = this.inMatch
-    this.view.render(this.frameNow, events, dt, playing ? 'play' : 'orbit')
-    if (playing) this.hud.update(this.frameNow, events, dt)
+    // На экране итогов камера облетает закрашенную арену.
+    this.view.render(this.frameNow, events, dt, this.mode === 'match' ? 'play' : 'orbit')
+    if (this.mode === 'match') this.hud.update(this.frameNow, events, dt)
+    // На паузе время стоит, поэтому шаги и бульканье молчат.
+    if (this.inMatch) this.sound.update(this.frameNow, events, this.frozen ? 0 : dt)
+    else this.sound.menu()
   }
 
   /** Вкладка свёрнута: матч по сети продолжаем считать, но не рисуем. */
@@ -90,11 +102,14 @@ export class Game implements Stage {
     if (now - this.lastDraw > FRAME_GAP && this.rooms.active) this.advance(now)
   }
 
+  private get frozen(): boolean {
+    return this.paused && !this.rooms.active
+  }
+
   private advance(now: number): { readonly events: readonly GameEvent[]; readonly dt: number } {
     const dt = Math.min(MAX_FRAME, Math.max(0, (now - this.last) / 1000))
     this.last = now
-    const frozen = this.paused && !this.rooms.active
-    if (!frozen) this.session.update(dt, this.controls())
+    if (!this.frozen) this.session.update(dt, this.controls())
     const events = this.session.drain()
     this.frameNow = this.session.frame()
     this.react(events)
@@ -145,6 +160,7 @@ export class Game implements Stage {
     const name = patch.name === undefined ? this.settings.name : cleanName(patch.name) || this.settings.name
     this.settings = parseSettings({ ...this.settings, ...patch, name })
     this.input.sensitivity = this.settings.sensitivity
+    this.sound.setVolumes(this.settings.sound, this.settings.music)
     saveSettings(this.settings)
   }
 
@@ -184,6 +200,7 @@ export class Game implements Stage {
 
   closeMatch(): void {
     if (this.mode === 'menu') return
+    window.clearTimeout(this.relock)
     this.mode = 'menu'
     this.paused = false
     this.input.unlock()
@@ -209,19 +226,24 @@ export class Game implements Stage {
 
   private pause(): void {
     this.paused = true
-    const settings = (): void => this.show(settingsScreen(this.settings, this.change, open))
+    const settings = (): void => {
+      window.clearTimeout(this.relock)
+      this.show(settingsScreen(this.settings, this.change, open))
+    }
     const open = (): void => this.show(pauseScreen(this.rooms.active, this.resume, settings, this.leaveMatch))
     open()
   }
 
   /** Браузер не отдаёт мышь сразу после Esc, поэтому пробуем ещё раз чуть позже. */
   private readonly resume = (): void => {
+    window.clearTimeout(this.relock)
     void this.input.lock().then((ok) => {
-      if (!ok) window.setTimeout(() => void this.input.lock(), RELOCK_DELAY)
+      if (!ok) this.relock = window.setTimeout(() => this.mode === 'match' && void this.input.lock(), RELOCK_DELAY)
     })
   }
 
   private showResults(): void {
+    window.clearTimeout(this.relock)
     this.mode = 'results'
     this.paused = false
     this.input.unlock()
@@ -240,7 +262,7 @@ export class Game implements Stage {
   }
 
   /** Только для проверки в режиме разработки. */
-  get debug(): { readonly frame: Frame; readonly session: Session; readonly input: InputManager; readonly view: GameView } {
-    return { frame: this.frameNow, session: this.session, input: this.input, view: this.view }
+  get debug(): { readonly frame: Frame; readonly session: Session; readonly input: InputManager; readonly view: GameView; readonly sound: SoundDirector } {
+    return { frame: this.frameNow, session: this.session, input: this.input, view: this.view, sound: this.sound }
   }
 }

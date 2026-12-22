@@ -7,6 +7,7 @@ import type { Link } from './transport'
 
 /** Создатель молчит дольше этого — считаем, что он пропал. */
 export const SILENCE_LIMIT = 8000
+const WELCOME_LIMIT = 10000
 const MAX_BAD = 40
 
 export type EndReason = DenyReason | 'host-left' | 'lost' | 'broken'
@@ -46,7 +47,7 @@ export class ClientRoom {
     this.link = link
     this.events = events
     link.onMessage = (data) => this.receive(data)
-    link.onClose = () => this.end('host-left')
+    link.onClose = (lost) => this.end(lost ? 'lost' : 'host-left')
     this.watch = setInterval(() => this.checkSilence(), 1000)
     this.send({ t: 'hello', version: PROTOCOL, name })
   }
@@ -55,9 +56,11 @@ export class ClientRoom {
     if (!this.ended) this.link.send(encodeClient(m))
   }
 
-  /** В лобби создатель молчит законно, поэтому тишину проверяем только в матче. */
+  /** В лобби создатель молчит законно, поэтому тишину проверяем до приветствия и в матче. */
   private checkSilence(): void {
-    if (this.session && performance.now() - this.lastHeard > SILENCE_LIMIT) this.end('lost')
+    this.bad = Math.max(0, this.bad - 1)
+    const quiet = performance.now() - this.lastHeard
+    if (this.session ? quiet > SILENCE_LIMIT : this.selfId < 0 && quiet > WELCOME_LIMIT) this.end('lost')
   }
 
   private receive(data: unknown): void {

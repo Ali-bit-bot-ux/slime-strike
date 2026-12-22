@@ -1,4 +1,4 @@
-import type { DataConnection } from 'peerjs'
+import type { DataConnection, PeerError } from 'peerjs'
 import { Peer } from 'peerjs'
 import type { HostTransport, Link, NetFailure } from './transport'
 import { NetError } from './transport'
@@ -51,15 +51,15 @@ const wrap = (conn: DataConnection): Link => {
       window.setTimeout(() => conn.close(), 150)
     },
   }
-  const finish = (): void => {
+  const finish = (lost: boolean): void => {
     if (closed) return
     closed = true
-    link.onClose?.()
+    link.onClose?.(lost)
   }
   conn.on('data', (d) => link.onMessage?.(d))
-  conn.on('close', finish)
-  conn.on('error', finish)
-  conn.on('iceStateChanged', (s) => (s === 'failed' || s === 'closed') && finish())
+  conn.on('close', () => finish(false))
+  conn.on('error', () => finish(true))
+  conn.on('iceStateChanged', (s) => s === 'failed' && finish(true))
   return link
 }
 
@@ -71,14 +71,17 @@ const openPeer = (id: string | null): Promise<Peer> =>
       peer.destroy()
       reject(new NetError('timeout'))
     }, OPEN_TIMEOUT)
-    peer.once('open', () => {
-      window.clearTimeout(timer)
-      resolve(peer)
-    })
-    peer.once('error', (e) => {
+    const onFail = (e: PeerError<string>): void => {
       window.clearTimeout(timer)
       peer.destroy()
       reject(e.type === 'unavailable-id' ? e : toNetError(e))
+    }
+    peer.once('error', onFail)
+    peer.once('open', () => {
+      window.clearTimeout(timer)
+      // Дальше сбой сервера комнат не должен рвать уже открытые соединения с игроками.
+      peer.off('error', onFail)
+      resolve(peer)
     })
   })
 
@@ -96,7 +99,11 @@ export const openRoom = async (): Promise<HostTransport> => {
   }
   if (!peer) throw new NetError('unknown', 'Не удалось подобрать код комнаты')
   const room: HostTransport = { code, onLink: null, close: () => peer.destroy() }
-  peer.on('connection', (conn) => conn.on('open', () => room.onLink?.(wrap(conn))))
+  peer.on('connection', (conn) => {
+    // Формат выбирает звонящий. Пускаем только простой текст: остальные PeerJS разбирает сам, минуя наши проверки.
+    if (conn.serialization !== 'raw') return conn.close()
+    conn.once('open', () => room.onLink?.(wrap(conn)))
+  })
   // Сервер комнат нужен только для входа новых игроков: теряем связь — пробуем вернуться, матч не прерываем.
   peer.on('disconnected', () => window.setTimeout(() => !peer.destroyed && peer.reconnect(), 2000))
   peer.on('error', () => undefined)
@@ -105,6 +112,8 @@ export const openRoom = async (): Promise<HostTransport> => {
 
 export const joinRoom = async (code: string): Promise<Link> => {
   const peer = await openPeer(null)
+  // Гость звонит сам, входящие звонки ему не нужны.
+  peer.on('connection', (c) => c.close())
   return new Promise((resolve, reject) => {
     const fail = (e: NetError): void => {
       window.clearTimeout(timer)
@@ -115,7 +124,7 @@ export const joinRoom = async (code: string): Promise<Link> => {
     const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'raw' })
     let opened = false
     peer.on('error', (e) => !opened && fail(toNetError(e)))
-    conn.on('open', () => {
+    conn.once('open', () => {
       opened = true
       window.clearTimeout(timer)
       const link = wrap(conn)

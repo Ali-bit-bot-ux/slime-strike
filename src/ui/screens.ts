@@ -187,7 +187,8 @@ export interface LobbyActions {
 const teamColumn = (v: LobbyView, team: Team): HTMLElement => {
   const members = v.players.filter((p) => p.team === team)
   const items = members.map((p) =>
-    h('li', { text: `${p.name}${p.id === v.hostId ? ' (создатель)' : ''}${p.id === v.selfId ? ' — это вы' : ''}` }),
+    // Пометки — отдельные элементы: именем их не подделать.
+    h('li', {}, [p.name, p.id === v.hostId && h('small', { text: 'создатель' }), p.id === v.selfId && h('small', { text: 'вы' })]),
   )
   const empty = Math.max(0, v.teamSize - members.length)
   for (let i = 0; i < empty; i++) items.push(h('li', { class: 'empty', text: 'бот, пока место свободно' }))

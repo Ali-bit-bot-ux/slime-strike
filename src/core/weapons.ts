@@ -63,7 +63,7 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
     damage: 14,
     headFactor: 1.35,
     range: 22,
-    falloff: [5, 14, 0.15],
+    falloff: [6, 15, 0.15],
     spread: { base: 0.062, move: 0.008, air: 0.03, perShot: 0, max: 0.1, recover: 0.2 },
     recoil: [[0.05, 0.004], [0.05, -0.006]],
     recoilReturn: 0.22,

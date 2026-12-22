@@ -53,6 +53,8 @@ const bodyGeometry = (() => {
 })()
 
 const BALL = new SphereGeometry(1, 20, 14)
+const DROP = paintPart(new SphereGeometry(0.36, 22, 14), '#ffffff', new Matrix4().makeScale(1.1, 0.75, 1.25))
+const HUMP = new SphereGeometry(0.4, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2)
 const WHITE = new MeshToonMaterial({ color: '#ffffff', gradientMap: TOON_RAMP, emissive: '#ffffff', emissiveIntensity: 0.25 })
 const BLACK = new MeshBasicMaterial({ color: INK })
 const SHINE = new MeshBasicMaterial({ color: '#ffffff' })
@@ -122,6 +124,8 @@ export interface JellyPose {
   readonly weapon: WeaponId
   readonly shielded: boolean
   readonly ally: boolean
+  /** Команда победила: желейка скачет от радости. */
+  readonly cheer: boolean
 }
 
 const HANDS_Y = 0.92
@@ -198,9 +202,9 @@ export class Jelly {
 
   /** Лужица с глазками для полёта и круги на краске, когда слизь спряталась. */
   private buildSlime(team: Team): readonly Mesh[] {
-    const drop = new Mesh(paintPart(new SphereGeometry(0.36, 22, 14), '#ffffff', new Matrix4().makeScale(1.1, 0.75, 1.25)), this.mats.body)
+    const drop = new Mesh(DROP, this.mats.body)
     drop.castShadow = true
-    this.blob.add(drop, new Mesh(drop.geometry, sharedOutline(0.018)))
+    this.blob.add(drop, new Mesh(DROP, sharedOutline(0.018)))
     for (const side of [-1, 1]) {
       this.blob.add(ball(WHITE, side * 0.13, 0.2, -0.24, [0.09, 0.1, 0.07]), ball(BLACK, side * 0.12, 0.2, -0.3, [0.045, 0.055, 0.03]))
     }
@@ -214,7 +218,7 @@ export class Jelly {
       rings.push(ring)
       this.ripple.add(ring)
     }
-    const hump = new Mesh(new SphereGeometry(0.4, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.mats.body)
+    const hump = new Mesh(HUMP, this.mats.body)
     hump.scale.set(1, 0.22, 1)
     this.ripple.add(hump)
     return rings
@@ -258,12 +262,14 @@ export class Jelly {
 
   private poseUpright(p: JellyPose, t: number): void {
     this.upright.visible = this.formK > 0.02
+    const hop = p.cheer ? Math.abs(Math.sin(t * 6)) : 0
+    this.upright.position.y = hop * 0.55
     const bounce = p.grounded ? Math.abs(Math.sin(t * 10)) * Math.min(1, p.speed / 5) * 0.09 : 0
     const grow = this.formK * this.formK * (3 - 2 * this.formK)
     const sy = Math.max(0.05, grow * (1 - this.squash * 0.7 + bounce))
     const sxz = (1.35 - 0.35 * grow) * (1 + this.squash * 0.45 - bounce * 0.4)
     this.upright.scale.set(sxz, sy, sxz)
-    this.upright.rotation.z = Math.sin(t * 10) * Math.min(1, p.speed / 5) * 0.05
+    this.upright.rotation.z = Math.sin(t * 10) * Math.min(1, p.speed / 5) * 0.05 + (p.cheer ? Math.sin(t * 3) * 0.18 : 0)
     this.arms.rotation.x = p.pitch + this.kick * 0.18
     this.arms.position.z = this.kick * 0.1
     this.face.position.y = p.pitch * 0.09
@@ -313,5 +319,6 @@ export class Jelly {
   dispose(): void {
     this.mats.body.dispose()
     this.mats.outline.dispose()
+    for (const m of [this.shield, ...this.rings]) (m.material as MeshBasicMaterial).dispose()
   }
 }

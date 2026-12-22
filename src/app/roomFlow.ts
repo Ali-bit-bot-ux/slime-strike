@@ -22,6 +22,8 @@ export interface Stage {
   readonly inMatch: boolean
 }
 
+const REDRAW_DELAY = 120
+
 const roomLink = (code: string): string => `${location.href.split('#')[0]}#room=${code}`
 
 /** Код из ссылки-приглашения, если игру открыли по ней. */
@@ -39,6 +41,7 @@ export class RoomFlow {
   private code = ''
   /** Номер попытки: ответ отменённого подключения игнорируем. */
   private attempt = 0
+  private redraw = 0
   private readonly stage: Stage
 
   constructor(stage: Stage) {
@@ -108,7 +111,7 @@ export class RoomFlow {
   }
 
   private readonly cancel = (): void => {
-    this.attempt++
+    this.leave()
     this.toMenu()
   }
 
@@ -134,8 +137,13 @@ export class RoomFlow {
 
   // ---------- Лобби ----------
 
+  /** Частые изменения собираем в одну перерисовку: иначе кнопка исчезала бы прямо под курсором. */
   private refreshLobby(): void {
-    if (!this.stage.inMatch) this.showLobby()
+    if (this.redraw) return
+    this.redraw = window.setTimeout(() => {
+      this.redraw = 0
+      if (!this.stage.inMatch && this.active) this.showLobby()
+    }, REDRAW_DELAY)
   }
 
   private showLobby(): void {

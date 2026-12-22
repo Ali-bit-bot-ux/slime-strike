@@ -9,7 +9,7 @@ import { isSubmerged } from '../core/movement'
 import { bytesToText } from './base64'
 import { PlayerGuard } from './guard'
 import type { ActorSnap, ClientMessage, HostMessage, LobbyMember, RosterEntry, Snapshot } from './protocol'
-import { PAINT_CHUNK, PROTOCOL, decodeClient, encodeHost } from './protocol'
+import { MAX_EVENTS, MAX_STAMPS, PAINT_CHUNK, PROTOCOL, decodeClient, encodeHost } from './protocol'
 import type { HostTransport, Link } from './transport'
 
 const SNAP_EVERY = 1 / 30
@@ -17,18 +17,29 @@ const CHECK_EVERY = 4
 /** Больше сообщений в секунду честная игра не шлёт. */
 const MAX_RATE = 220
 const MAX_BAD = 40
+/** Соединений больше, чем мест: лишние нужны, только чтобы вежливо ответить «комната заполнена». */
+const MAX_LINKS = 12
+const HELLO_LIMIT = 8000
+const CONGESTED_LIMIT = 10000
+/** Как часто гость может просить о дорогих действиях, миллисекунды. */
+const PAUSES = { resync: 3000, reload: 1000, swap: 500 } as const
 
 interface Guest {
-  readonly id: number
+  id: number
   readonly link: Link
   name: string
   team: Team
   joined: boolean
   guard: PlayerGuard | null
   epoch: number
+  deaths: number
   bad: number
   count: number
   windowStart: number
+  readonly since: number
+  /** С какого времени очередь на отправку забита. */
+  stuckSince: number | null
+  readonly asked: Partial<Record<keyof typeof PAUSES, number>>
 }
 
 export interface RoomOptions {
@@ -41,7 +52,7 @@ export class HostRoom {
   session: HostSession | null = null
   /** Лобби изменилось: экран нужно перерисовать. */
   onChange: (() => void) | null = null
-  private readonly guests = new Map<number, Guest>()
+  private readonly guests = new Set<Guest>()
   private readonly transport: HostTransport
   private self: LobbyMember
   private options: RoomOptions
@@ -50,6 +61,7 @@ export class HostRoom {
   private checkLeft = CHECK_EVERY
   private lastTick = 0
   private readonly now: () => number
+  private readonly sweeper: ReturnType<typeof setInterval>
 
   constructor(transport: HostTransport, name: string, options: RoomOptions, now: () => number = () => performance.now()) {
     this.now = now
@@ -57,6 +69,7 @@ export class HostRoom {
     this.self = { id: HOST_ID, name, team: LIME }
     this.options = options
     transport.onLink = (link) => this.accept(link)
+    this.sweeper = setInterval(() => this.sweep(), 2000)
   }
 
   get code(): string {
@@ -68,7 +81,7 @@ export class HostRoom {
   }
 
   get members(): readonly LobbyMember[] {
-    const joined = [...this.guests.values()].filter((g) => g.joined)
+    const joined = [...this.guests].filter((g) => g.joined)
     return [this.self, ...joined.map(({ id, name, team }) => ({ id, name, team }))]
   }
 
@@ -92,8 +105,7 @@ export class HostRoom {
 
   private setTeam(id: number, team: Team): void {
     if (id === this.self.id) this.self = { ...this.self, team }
-    const g = this.guests.get(id)
-    if (g) g.team = team
+    for (const g of this.guests) if (g.joined && g.id === id) g.team = team
   }
 
   swap(id: number): void {
@@ -114,16 +126,19 @@ export class HostRoom {
   // ---------- Гости ----------
 
   private accept(link: Link): void {
+    if (this.guests.size >= MAX_LINKS) return link.close()
+    const now = this.now()
     const g: Guest = {
-      id: this.nextId++, link, name: '', team: LIME, joined: false, guard: null, epoch: -1, bad: 0, count: 0, windowStart: this.now(),
+      id: -1, link, name: '', team: LIME, joined: false, guard: null, epoch: -1, deaths: -1,
+      bad: 0, count: 0, windowStart: now, since: now, stuckSince: null, asked: {},
     }
-    this.guests.set(g.id, g)
+    this.guests.add(g)
     link.onMessage = (data) => this.receive(g, data)
     link.onClose = () => this.leave(g)
   }
 
   private receive(g: Guest, data: unknown): void {
-    if (!this.guests.has(g.id) || !this.withinRate(g)) return
+    if (!this.guests.has(g) || !this.withinRate(g)) return
     const m = decodeClient(data)
     if (!m) {
       if (++g.bad > MAX_BAD) this.kick(g)
@@ -140,20 +155,54 @@ export class HostRoom {
       g.windowStart = now
       g.count = 0
     }
-    return ++g.count <= MAX_RATE
+    if (++g.count > MAX_RATE * 5) this.kick(g)
+    return g.count <= MAX_RATE
+  }
+
+  /** Не чаще положенного: просьбы дешёвые, а ответы на них дорогие. */
+  private mayAsk(g: Guest, what: keyof typeof PAUSES): boolean {
+    const now = this.now()
+    if (now - (g.asked[what] ?? -Infinity) < PAUSES[what]) return false
+    g.asked[what] = now
+    return true
+  }
+
+  /** Отключает тех, кто не представился или давно не успевает принимать данные. */
+  private sweep(): void {
+    const now = this.now()
+    for (const g of this.guests) {
+      g.stuckSince = g.link.congested ? (g.stuckSince ?? now) : null
+      const silent = !g.joined && now - g.since > HELLO_LIMIT
+      if (silent || (g.stuckSince !== null && now - g.stuckSince > CONGESTED_LIMIT)) this.kick(g)
+    }
   }
 
   private hello(g: Guest, m: Extract<ClientMessage, { t: 'hello' }>): void {
     if (g.joined) return
     if (m.version !== PROTOCOL) return this.deny(g, 'version')
-    const team = this.session ? this.session.world.teamForNewcomer() : this.lobbySeat()
+    const live = this.liveSession
+    const team = live ? this.matchSeat(live) : this.lobbySeat()
     if (team === null) return this.deny(g, 'full')
+    g.id = this.nextId++
     g.name = this.uniqueName(m.name)
     g.team = team
     g.joined = true
     this.send(g, { t: 'welcome', id: g.id })
     this.publishLobby()
-    if (this.session) this.joinMatch(g, this.session)
+    if (live) this.joinMatch(g, live)
+  }
+
+  /** Матч, в который ещё можно войти. На экране итогов новичок ждёт в лобби следующего. */
+  private get liveSession(): HostSession | null {
+    return this.session && this.session.world.phase !== 'ended' ? this.session : null
+  }
+
+  /** Место бота, а если остались одни люди — новое место в каждой команде. */
+  private matchSeat(s: HostSession): Team | null {
+    const seat = s.world.teamForNewcomer()
+    if (seat !== null || this.options.teamSize >= MATCH.maxTeam) return seat
+    this.options = { ...this.options, teamSize: this.options.teamSize + 1 }
+    return s.world.teamCount(BERRY) < s.world.teamCount(LIME) ? BERRY : LIME
   }
 
   private lobbySeat(): Team | null {
@@ -174,7 +223,7 @@ export class HostRoom {
 
   private deny(g: Guest, why: 'full' | 'version'): void {
     this.send(g, { t: 'deny', why })
-    this.guests.delete(g.id)
+    this.guests.delete(g)
     g.link.close()
   }
 
@@ -184,10 +233,10 @@ export class HostRoom {
   }
 
   private leave(g: Guest): void {
-    if (!this.guests.delete(g.id) || !g.joined) return
+    if (!this.guests.delete(g) || !g.joined) return
     if (this.session) {
       this.session.world.removeActor(g.id)
-      this.session.squad.fill(this.options.teamSize)
+      if (this.liveSession) this.session.squad.fill(this.options.teamSize)
       this.publishRoster()
     }
     this.publishLobby()
@@ -203,7 +252,7 @@ export class HostRoom {
     this.lastTick = 0
     this.snapLeft = 0
     this.checkLeft = CHECK_EVERY
-    for (const g of this.guests.values()) if (g.joined) this.sendMatch(g)
+    for (const g of this.guests) if (g.joined) this.sendMatch(g)
     return this.session
   }
 
@@ -218,6 +267,7 @@ export class HostRoom {
   private joinMatch(g: Guest, s: HostSession): void {
     s.squad.release(g.team)
     s.world.addActor(g.id, g.name, g.team, 'remote')
+    s.squad.fill(this.options.teamSize)
     this.sendMatch(g)
     this.publishRoster()
   }
@@ -225,6 +275,7 @@ export class HostRoom {
   private sendMatch(g: Guest): void {
     g.guard = null
     g.epoch = -1
+    g.deaths = -1
     this.send(g, { t: 'start', snap: this.snapshot(), roster: this.roster() })
     this.sendPaint(g)
   }
@@ -238,22 +289,24 @@ export class HostRoom {
   }
 
   private handle(g: Guest, m: ClientMessage): void {
-    if (m.t === 'swap') return this.swap(g.id)
+    if (m.t === 'swap') return void (this.mayAsk(g, 'swap') && this.swap(g.id))
     const s = this.session
     const a = s?.world.actor(g.id)
     if (!s || !a) return
-    if (m.t === 'resync') this.sendPaint(g)
-    if (m.t === 'reload') s.world.noteReload(g.id)
+    if (m.t === 'resync' && !g.link.congested && this.mayAsk(g, 'resync')) this.sendPaint(g)
+    if (m.t === 'reload' && this.mayAsk(g, 'reload')) s.world.noteReload(g.id)
     if (m.t === 'state') this.applyState(g, a, m, s)
     if (m.t === 'shot') this.applyShot(g, a, m, s)
   }
 
-  /** Сторож следует за эпохой: новое появление обнуляет его счётчики. */
+  /** Сторож следует за эпохой: новая жизнь обнуляет счётчики, возврат на место — нет. */
   private guardFor(g: Guest, a: Actor, time: number): PlayerGuard {
     if (!g.guard) g.guard = new PlayerGuard(a.move.pos, time)
     if (g.epoch !== a.epoch) {
-      g.guard.reset(a.move.pos, time, a.protectLeft > 0)
+      if (g.deaths === a.stats.deaths) g.guard.correct(a.move.pos)
+      else g.guard.respawn(a.move.pos, time)
       g.epoch = a.epoch
+      g.deaths = a.stats.deaths
     }
     return g.guard
   }
@@ -268,7 +321,7 @@ export class HostRoom {
 
   private applyShot(g: Guest, a: Actor, m: Extract<ClientMessage, { t: 'shot' }>, s: HostSession): void {
     if (!a.alive || a.move.form !== 'human') return
-    const shot = this.guardFor(g, a, s.world.time).shot(m.shot, a.move, s.world.time)
+    const shot = this.guardFor(g, a, s.world.time).shot(m.shot, a.move, s.world.env(a.team), s.world.time)
     if (shot) s.world.fireRemote(g.id, shot, m.viewTime)
   }
 
@@ -277,7 +330,7 @@ export class HostRoom {
     const time = this.session!.world.time
     const dt = Math.max(0, time - this.lastTick)
     this.lastTick = time
-    if (events.length > 0) this.broadcast({ t: 'events', list: events })
+    for (const list of splitEvents(events)) this.broadcast({ t: 'events', list })
     const urgent = events.some((e) => e.k === 'spawn' || e.k === 'kill' || e.k === 'phase')
     this.snapLeft -= dt
     if (this.snapLeft <= 0 || urgent) {
@@ -313,12 +366,13 @@ export class HostRoom {
   private broadcast(m: HostMessage, droppable = false): void {
     if (this.guests.size === 0) return
     const text = encodeHost(m)
-    for (const g of this.guests.values()) if (g.joined && !(droppable && g.link.congested)) g.link.send(text)
+    for (const g of this.guests) if (g.joined && !(droppable && g.link.congested)) g.link.send(text)
   }
 
   close(): void {
+    clearInterval(this.sweeper)
     this.broadcast({ t: 'bye' })
-    for (const g of this.guests.values()) {
+    for (const g of this.guests) {
       g.link.onClose = null
       g.link.close()
     }
@@ -328,6 +382,24 @@ export class HostRoom {
     // Прощание должно успеть уйти до закрытия соединений.
     setTimeout(() => this.transport.close(), 400)
   }
+}
+
+/** Делит события одного шага на сообщения, которые гость согласен принять. */
+const splitEvents = (events: readonly GameEvent[]): readonly (readonly GameEvent[])[] => {
+  const out: GameEvent[][] = []
+  let stamps = Infinity
+  for (const e of events) {
+    const add = e.k === 'paint' ? e.stamps.length : 0
+    const last = out[out.length - 1]
+    if (!last || last.length >= MAX_EVENTS || stamps + add > MAX_STAMPS) {
+      out.push([e])
+      stamps = add
+    } else {
+      last.push(e)
+      stamps += add
+    }
+  }
+  return out
 }
 
 const snapOf = (a: Actor): ActorSnap => ({

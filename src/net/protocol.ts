@@ -15,6 +15,9 @@ export const PROTOCOL = 1
 export const MAX_CLIENT_MESSAGE = 1024
 export const MAX_HOST_MESSAGE = 64 * 1024
 export const PAINT_CHUNK = 12000
+/** Пределы одного сообщения с событиями: больше создатель делит на части, а гость не принимает. */
+export const MAX_EVENTS = 256
+export const MAX_STAMPS = 600
 const WORLD_LIMIT = 100
 const MAX_ACTORS = 12
 
@@ -261,6 +264,13 @@ const readLobby = (o: Raw): HostMessage | null => {
   return members && teamSize !== null && difficulty ? { t: 'lobby', members, teamSize, difficulty } : null
 }
 
+const readEvents = (o: Raw): HostMessage | null => {
+  const events = listOf(o['l'], MAX_EVENTS, eventFromWire)
+  if (!events) return null
+  const stamps = events.reduce((n, e) => n + (e.k === 'paint' ? e.stamps.length : 0), 0)
+  return stamps > MAX_STAMPS ? null : { t: 'events', list: events }
+}
+
 const readPaint = (o: Raw): HostMessage | null => {
   const count = int(o['count'], 1, 64)
   const index = int(o['index'], 0, 63)
@@ -300,10 +310,8 @@ export const decodeHost = (data: unknown): HostMessage | null => {
       const snap = readSnap(o['s'])
       return snap && { t: 'snap', snap }
     }
-    case 'events': {
-      const events = listOf(o['l'], 512, eventFromWire)
-      return events && { t: 'events', list: events }
-    }
+    case 'events':
+      return readEvents(o)
     case 'stop':
     case 'bye':
       return { t: o['t'] }

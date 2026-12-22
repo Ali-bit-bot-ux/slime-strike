@@ -12,6 +12,7 @@ export interface TrackPoint {
 }
 
 const KEEP = 1.2
+const MAX_ENTRIES = 64
 
 /** Снимки одного чужого игрока. Между ними позиция сглаживается. */
 export class ActorTrack {
@@ -20,7 +21,7 @@ export class ActorTrack {
   push(t: number, snap: ActorSnap): void {
     const last = this.entries[this.entries.length - 1]
     if (last && t <= last.t) return
-    this.entries = [...this.entries.filter((e) => e.t > t - KEEP), { t, snap }]
+    this.entries = [...this.entries.filter((e) => e.t > t - KEEP).slice(-MAX_ENTRIES), { t, snap }]
   }
 
   get latest(): ActorSnap | null {

@@ -127,11 +127,13 @@ export class GameView {
       this.renderer.clearDepth()
       this.renderer.render(this.gun.scene, this.gun.camera)
     }
-    this.governor.tick(dt)
+    this.governor.tick()
   }
 
   private syncJellies(frame: Frame, dt: number, mode: CameraMode): void {
     const present = new Set(frame.actors.map((a) => a.id))
+    const { lime, berry } = frame.coverage
+    const winner = frame.phase !== 'ended' || lime === berry ? 0 : lime > berry ? 1 : 2
     for (const [id, e] of this.jellies) {
       if (!present.has(id)) this.dropJelly(id, e)
     }
@@ -139,7 +141,7 @@ export class GameView {
       const e = this.jellyFor(a)
       const hidden = !a.alive || (a.isSelf && mode === 'play')
       e.jelly.root.visible = !hidden
-      if (!hidden) e.jelly.update({ ...a, ...a.pos, ally: mode === 'orbit' || a.team === frame.self.team }, dt, this.time)
+      if (!hidden) e.jelly.update({ ...a, ...a.pos, ally: mode === 'orbit' || a.team === frame.self.team, cheer: a.team === winner }, dt, this.time)
     }
   }
 
