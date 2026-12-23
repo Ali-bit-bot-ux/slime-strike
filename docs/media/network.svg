@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" role="img" aria-label="Гости соединены с создателем комнаты напрямую, сервер PeerJS только знакомит браузеры">
+  <rect x="3" y="3" width="954" height="354" rx="24" fill="#fbeedd" stroke="#2b1220" stroke-width="6"/>
+  <g fill="none" stroke="#2b1220" stroke-width="3" stroke-dasharray="3 10" stroke-linecap="round" opacity=".65">
+    <path d="M345 72C240 80 165 120 150 186"/>
+    <path d="M480 104V174"/>
+    <path d="M615 72C720 80 795 120 810 186"/>
+  </g>
+  <g stroke="#2b1220" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M268 246H336M282 234L268 246L282 258M322 234L336 246L322 258"/>
+    <path d="M624 246H692M638 234L624 246L638 258M678 234L692 246L678 258"/>
+  </g>
+  <g stroke="#2b1220" stroke-width="5">
+    <rect x="345" y="36" width="270" height="68" rx="34" fill="#fffdf8"/>
+    <rect x="40" y="190" width="216" height="112" rx="20" fill="#a6ee00"/>
+    <rect x="348" y="178" width="264" height="136" rx="22" fill="#6a35ff"/>
+    <rect x="704" y="190" width="216" height="112" rx="20" fill="#a6ee00"/>
+  </g>
+  <g fill="#2b1220">
+    <text x="480" y="66" font-size="21" font-weight="700">Сервер PeerJS</text>
+    <text x="480" y="90" font-size="17">только знакомит браузеры</text>
+    <text x="148" y="240" font-size="25" font-weight="800">Гость</text>
+    <text x="148" y="268" font-size="17">ходит без задержки</text>
+    <text x="812" y="240" font-size="25" font-weight="800">Гость</text>
+    <text x="812" y="268" font-size="17">ходит без задержки</text>
+    <text x="302" y="222" font-size="16" font-weight="600">WebRTC</text>
+    <text x="658" y="222" font-size="16" font-weight="600">WebRTC</text>
+  </g>
+  <g fill="#fff">
+    <text x="480" y="238" font-size="22" font-weight="800">Создатель комнаты</text>
+    <text x="480" y="268" font-size="17">считает попадания,</text>
+    <text x="480" y="290" font-size="17">краску и счёт</text>
+  </g>
+</svg>
