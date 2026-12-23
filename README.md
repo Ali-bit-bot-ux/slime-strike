@@ -12,6 +12,8 @@
   <img src="https://img.shields.io/badge/сервер-не_нужен-ff6b4a?style=flat-square&labelColor=2b1220" alt="Свой сервер не нужен">
 </p>
 
+<h2 align="center"><a href="https://ali-bit-bot-ux.github.io/slime-strike/">▶ Играть в браузере</a></h2>
+
 <p align="center">
   <a href="#запуск">Запуск</a> ·
   <a href="#управление">Управление</a> ·
@@ -34,7 +36,9 @@
 
 ## Запуск
 
-Нужен [Node.js](https://nodejs.org) 20 или новее.
+Играть можно сразу, без установки: **[ali-bit-bot-ux.github.io/slime-strike](https://ali-bit-bot-ux.github.io/slime-strike/)**. Нужен компьютер с клавиатурой и мышью.
+
+Чтобы запустить у себя, нужен [Node.js](https://nodejs.org) 20 или новее.
 
 ```powershell
 npm install
@@ -99,7 +103,7 @@ npm run dev
 2. Друзья открывают ссылку и нажимают «Войти». Зайти можно и посреди матча.
 3. Создатель нажимает «Начать матч».
 
-Ссылка с `localhost` работает только на вашем компьютере. Чтобы играть с друзьями, игру нужно [выложить в интернет](#сборка-и-публикация).
+Создавайте комнату на [странице игры](https://ali-bit-bot-ux.github.io/slime-strike/): ссылка с `localhost` работает только на вашем компьютере.
 
 ## Как это устроено
 
@@ -130,7 +134,7 @@ npm run zip
 Готовые файлы появятся в `dist/`, архив — в `release/slime-strike-itch.zip`.
 
 - **itch.io:** тип проекта HTML, загрузить zip, отметить «This file will be played in the browser». Размер окна — от 1280×720, включить кнопку полного экрана.
-- **GitHub Pages:** выложить содержимое `dist/`. Пути относительные, подойдёт любая подпапка.
+- **GitHub Pages:** игра обновляется сама после каждого push в `main`, если прошли линтер, тесты и сборка. Настройка — в [`pages.yml`](.github/workflows/pages.yml).
 
 <details>
 <summary><b>Проверки для разработчиков</b></summary>
