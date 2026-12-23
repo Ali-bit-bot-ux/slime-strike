@@ -6,13 +6,15 @@ import { createActor, placeActor, stepActor } from '../core/actor'
 import type { Pose } from '../core/combat'
 import { MAX_STEP } from '../core/config'
 import type { GameEvent } from '../core/events'
+import type { ArenaMap } from '../core/map'
+import type { MatchScore } from '../core/mode'
 import type { MoveEnv } from '../core/movement'
 import { createMoveState, isSubmerged } from '../core/movement'
 import { PaintField } from '../core/paint'
 import { previewShot } from '../core/shots'
 import { getArena } from '../core/world'
 import { HostClock } from './clock'
-import type { ActorSnap, ClientMessage, RosterEntry, Snapshot } from './protocol'
+import type { ActorSnap, ClientMessage, MatchRules, RosterEntry, Snapshot } from './protocol'
 import { ActorTrack } from './track'
 
 /** Чужих показываем чуть в прошлом: за это время успевает прийти следующий снимок. */
@@ -21,12 +23,19 @@ const REPORT_EVERY = 1 / 30
 
 type Send = (m: ClientMessage) => void
 
+const shareOf = (p: PaintField): { readonly lime: number; readonly berry: number } => {
+  const { lime, berry } = p.coverage()
+  return { lime, berry }
+}
+
 /**
  * Матч у гостя. Своё движение и выстрелы считаются сразу здесь,
  * а попадания, краску и счёт присылает создатель комнаты.
  */
 export class ClientSession implements Session {
   readonly selfId: number
+  private readonly rules: MatchRules
+  private readonly map: ArenaMap
   private readonly paint: PaintField
   private readonly clock = new HostClock()
   private readonly tracks = new Map<number, ActorTrack>()
@@ -38,8 +47,10 @@ export class ClientSession implements Session {
   private local = 0
   private readonly send: Send
 
-  constructor(selfId: number, first: Snapshot, roster: readonly RosterEntry[], paint: Uint8Array, send: Send) {
-    const { map, surfaces } = getArena()
+  constructor(selfId: number, rules: MatchRules, first: Snapshot, roster: readonly RosterEntry[], paint: Uint8Array, send: Send) {
+    const { map, surfaces } = getArena(rules.map)
+    this.rules = rules
+    this.map = map
     this.selfId = selfId
     this.send = send
     this.paint = new PaintField(surfaces, map)
@@ -117,7 +128,7 @@ export class ClientSession implements Session {
   // ---------- Свой игрок ----------
 
   private env(): MoveEnv {
-    return { map: getArena().map, paint: this.paint, team: this.me.team }
+    return { map: this.map, paint: this.paint, team: this.me.team }
   }
 
   private get viewTime(): number {
@@ -155,7 +166,7 @@ export class ClientSession implements Session {
       // Сначала положение, потом выстрел: создатель проверяет одно по другому.
       this.report()
       this.send({ t: 'shot', shot: step.shot, viewTime })
-      const ends = previewShot(getArena().map, this.targets(viewTime), this.selfId, step.shot)
+      const ends = previewShot(this.map, this.targets(viewTime), this.selfId, step.shot)
       own.push({ k: 'shot', id: this.selfId, weapon: step.shot.weapon, origin: step.shot.origin, ends })
     }
     if (own.length > 0) this.events = [...this.events, ...own]
@@ -238,6 +249,12 @@ export class ClientSession implements Session {
     }
   }
 
+  private score(): MatchScore {
+    const { mode, goal } = this.rules
+    const { points } = this.snap
+    return mode === 'paint' ? { mode, goal, holder: 0, ...shareOf(this.paint) } : { mode, goal, ...points }
+  }
+
   frame(): Frame {
     const t = this.viewTime
     const others = [...this.roster.values()]
@@ -247,6 +264,8 @@ export class ClientSession implements Session {
     return {
       phase: this.snap.phase,
       phaseLeft: this.snap.phaseLeft,
+      map: this.map,
+      score: this.score(),
       coverage: this.paint.coverage(),
       actors: [this.selfView(), ...others],
       self: selfOfActor(this.me),

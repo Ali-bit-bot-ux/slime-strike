@@ -118,6 +118,21 @@ export class PaintField {
     this.totals[0] = total
   }
 
+  /** Номера клеток пола, которые идут в счёт и лежат в нужном месте. */
+  countedCells(where: (p: Vec3) => boolean): Int32Array {
+    const out: number[] = []
+    for (const s of this.surfaces.list) {
+      if (!s.scoring) continue
+      for (let j = 0; j < s.nv; j++) {
+        for (let i = 0; i < s.nu; i++) {
+          const at = this.index(s, i, j)
+          if (this.counted[at] && where(cellPoint(s, i, j))) out.push(at)
+        }
+      }
+    }
+    return Int32Array.from(out)
+  }
+
   private index(s: Surface, i: number, j: number): number {
     return (s.ay + j) * this.surfaces.atlasW + s.ax + i
   }

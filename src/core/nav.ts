@@ -1,6 +1,6 @@
 import { isFree } from './collide'
 import type { ArenaMap } from './map'
-import { topAt } from './map'
+import { inThrone, topAt } from './map'
 import type { Vec3 } from './vec'
 import { distanceXZ, vec } from './vec'
 
@@ -28,6 +28,8 @@ const HEAD = 1.6
 const WALK_UP = 0.5
 const JUMP_UP = 1.12
 const DROP = 3.4
+/** Выше только невидимый барьер над бортами. */
+const HIGHEST = 20
 
 interface Spot {
   readonly id: number
@@ -43,7 +45,7 @@ const findSpots = (map: ArenaMap): readonly Spot[] => {
         if (x < s.min.x || x > s.max.x || z < s.min.z || z > s.max.z) continue
         const pos = vec(x, topAt(s, x), z)
         const lift = s.type === 'ramp' ? 0.3 : 0.02
-        if (pos.y < 5 && isFree(map, { ...pos, y: pos.y + lift }, BODY, HEAD)) {
+        if (pos.y < HIGHEST && isFree(map, { ...pos, y: pos.y + lift }, BODY, HEAD)) {
           spots.push({ id: spots.length, pos, solid: s.id })
         }
       }
@@ -74,7 +76,7 @@ export const buildNav = (map: ArenaMap): NavGraph => {
     const key = `${s.pos.x}:${s.pos.z}`
     cols.set(key, [...(cols.get(key) ?? []), s])
   }
-  const nodes = spots.map((s): NavNode => {
+  const all = spots.map((s): NavNode => {
     const links: NavLink[] = []
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
@@ -87,7 +89,46 @@ export const buildNav = (map: ArenaMap): NavGraph => {
     }
     return { ...s, links }
   })
-  return { nodes }
+  return { nodes: keepReachable(all, map) }
+}
+
+/** Все точки, куда можно дойти из from по заданным рёбрам. */
+const flood = (from: number, next: readonly (readonly number[])[]): ReadonlySet<number> => {
+  const seen = new Set([from])
+  // Множество пополняется во время обхода: это и есть очередь.
+  for (const at of seen) for (const to of next[at]!) seen.add(to)
+  return seen
+}
+
+/** Оставляет места, куда можно дойти с базы и вернуться: верхушки укрытий боту не цель. */
+const keepReachable = (all: readonly NavNode[], map: ArenaMap): readonly NavNode[] => {
+  const base = nearestNode({ nodes: all }, map.spawns[0]!.pos)
+  const out = all.map((n) => n.links.map((l) => l.to))
+  const back: number[][] = all.map(() => [])
+  out.forEach((list, from) => list.forEach((to) => back[to]!.push(from)))
+  const there = flood(base, out)
+  const home = flood(base, back)
+  const kept = all.filter((n) => there.has(n.id) && home.has(n.id))
+  const fresh = new Map(kept.map((n, i) => [n.id, i]))
+  return kept.map((n, id) => ({
+    ...n,
+    id,
+    links: n.links.flatMap((l) => (fresh.has(l.to) ? [{ ...l, to: fresh.get(l.to)! }] : [])),
+  }))
+}
+
+/** Места, где краска под ногами идёт в счёт трона. Верх укрытий не считается. */
+export const throneSeats = (nav: NavGraph, map: ArenaMap): readonly NavNode[] =>
+  nav.nodes.filter((n) => inThrone(map.throne, n.pos) && map.solids[n.solid]!.scoreTop)
+
+const graphs = new WeakMap<ArenaMap, NavGraph>()
+/** Граф строится долго, поэтому один на карту. */
+export const getNav = (map: ArenaMap): NavGraph => {
+  const hit = graphs.get(map)
+  if (hit) return hit
+  const made = buildNav(map)
+  graphs.set(map, made)
+  return made
 }
 
 export const nearestNode = (nav: NavGraph, p: Vec3): number => {

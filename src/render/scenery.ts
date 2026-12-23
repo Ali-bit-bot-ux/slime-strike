@@ -1,138 +1,52 @@
 import type { BufferGeometry } from 'three'
-import {
-  BackSide,
-  BoxGeometry,
-  CanvasTexture,
-  Color,
-  CylinderGeometry,
-  Euler,
-  Group,
-  LatheGeometry,
-  Matrix4,
-  Mesh,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  SRGBColorSpace,
-  ShaderMaterial,
-  SphereGeometry,
-  TorusGeometry,
-  Vector2,
-} from 'three'
+import { BackSide, Color, CylinderGeometry, Group, Mesh, ShaderMaterial, SphereGeometry, TorusGeometry, Vector2 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import type { ArenaMap, MapId } from '../core/map'
 import { HEX } from './palette'
+import {
+  TABLE_Y,
+  at,
+  bottle,
+  candle,
+  cheeseWheel,
+  cherry,
+  cookieStack,
+  cupcake,
+  donut,
+  eggs,
+  jar,
+  macarons,
+  milkCarton,
+  mug,
+  spoon,
+  strawberry,
+} from './props'
+import type { Theme } from './themes'
+import { THEMES } from './themes'
 import { mergeParts, paintPart, toonModel } from './toon'
 
-const at = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Matrix4 =>
-  new Matrix4().makeRotationFromEuler(new Euler(rx, ry, rz)).setPosition(x, y, z)
-
-/** Уровень столешницы: арена стоит на ней как поднос. */
-const TABLE_Y = -1.2
-
-const lathe = (points: readonly (readonly [number, number])[], seg = 28) =>
-  new LatheGeometry(points.map(([x, y]) => new Vector2(x, y)), seg)
-
-const jar = (x: number, z: number, jam: string, lid: string, k = 1): BufferGeometry[] => [
-  paintPart(lathe([[0, 0], [5 * k, 0], [5.6 * k, 0.8 * k], [5.6 * k, 9 * k], [4.4 * k, 10.6 * k], [0, 10.6 * k]]), jam, at(x, TABLE_Y, z)),
-  paintPart(new CylinderGeometry(4.9 * k, 4.9 * k, 2 * k, 28), lid, at(x, TABLE_Y + 11.4 * k, z)),
-  paintPart(new CylinderGeometry(5.72 * k, 5.72 * k, 4.4 * k, 28, 1, true), HEX.cream, at(x, TABLE_Y + 4.8 * k, z)),
-]
-
-const mug = (x: number, z: number): BufferGeometry[] => [
-  paintPart(lathe([[0, 0], [5.4, 0], [6, 0.8], [6.3, 11], [5.6, 11], [5.4, 9.6], [0, 9.6]]), HEX.coral, at(x, TABLE_Y, z)),
-  paintPart(new CylinderGeometry(5.5, 5.5, 0.3, 28), HEX.choco, at(x, TABLE_Y + 9.7, z)),
-  paintPart(new TorusGeometry(3.1, 0.8, 10, 22), HEX.coral, at(x + 7.2, TABLE_Y + 5.6, z)),
-  paintPart(new TorusGeometry(6.2, 0.35, 8, 34), HEX.cream, at(x, TABLE_Y + 8, z, Math.PI / 2)),
-]
-
-const donut = (x: number, z: number, glaze: string, y = 0): BufferGeometry[] => {
-  const base = TABLE_Y + 1.9 + y
-  const sprinkles = Array.from({ length: 16 }, (_, i) => {
-    const a = i * 2.4
-    const r = 4.1 + Math.sin(i * 5) * 0.8
-    const hex = [HEX.cream, HEX.tomato, HEX.wafer][i % 3]!
-    return paintPart(new BoxGeometry(0.75, 0.2, 0.2), hex, at(x + Math.cos(a) * r, base + 2.02, z + Math.sin(a) * r, 0, a * 3))
-  })
-  return [
-    paintPart(new TorusGeometry(4.1, 2, 14, 30), HEX.cookie, at(x, base, z, Math.PI / 2)),
-    paintPart(new TorusGeometry(4.1, 2.06, 12, 30, Math.PI * 2), glaze, at(x, base + 0.28, z, Math.PI / 2)),
-    ...sprinkles,
-  ]
-}
-
-const cherry = (x: number, z: number, k: number): BufferGeometry[] => [
-  paintPart(new SphereGeometry(2.6 * k, 22, 16), HEX.tomato, at(x, TABLE_Y + 2.5 * k, z)),
-  paintPart(new CylinderGeometry(0.13 * k, 0.18 * k, 5 * k, 8), HEX.choco, at(x + 0.9 * k, TABLE_Y + 6.8 * k, z, 0, 0, -0.35)),
-]
-
-const spoon = (x: number, z: number, turn: number): BufferGeometry[] => {
-  const spin = new Matrix4().makeRotationY(turn).setPosition(x, TABLE_Y + 0.5, z)
-  const place = (m: Matrix4) => spin.clone().multiply(m)
-  return [
-    paintPart(new SphereGeometry(3.4, 22, 12), HEX.sugar, place(new Matrix4().makeScale(1, 0.24, 1.4))),
-    paintPart(new RoundedBoxGeometry(1.1, 0.5, 19, 2, 0.24), HEX.sugar, place(at(0, 0.2, 13))),
-  ]
-}
-
-const cookieStack = (x: number, z: number, n: number): BufferGeometry[] =>
-  Array.from({ length: n }, (_, i) => {
-    const hex = i % 2 ? HEX.cream : HEX.choco
-    const r = i % 2 ? 4.4 : 4.9
-    return paintPart(new CylinderGeometry(r, r, i % 2 ? 0.8 : 1.3, 26), hex, at(x + Math.sin(i * 2) * 0.4, TABLE_Y + 0.7 + i * 1.05, z))
-  })
-
-/** Пакет молока с надписью, нарисованной на холсте. */
-const milkCarton = (): Group => {
-  const g = new Group()
-  const parts = [
-    paintPart(new RoundedBoxGeometry(9, 17, 9, 2, 0.3), HEX.sugar, at(0, 8.5, 0)),
-    paintPart(new CylinderGeometry(0.4, 6.36, 4.4, 4, 1), HEX.coral, at(0, 19.1, 0, 0, Math.PI / 4)),
-    paintPart(new RoundedBoxGeometry(9.1, 3, 9.1, 2, 0.3), HEX.coral, at(0, 1.6, 0)),
-  ]
-  g.add(toonModel(mergeParts(parts), 0.09, false).group)
-  const label = new Mesh(new PlaneGeometry(8.4, 8.4), new MeshBasicMaterial({ map: milkLabel(), transparent: true }))
-  label.position.set(0, 9.6, 4.56)
-  g.add(label)
-  return g
-}
-
-const milkLabel = (): CanvasTexture => {
-  const c = document.createElement('canvas')
-  c.width = c.height = 256
-  const ctx = c.getContext('2d')
-  if (ctx) {
-    ctx.fillStyle = '#e8402f'
-    ctx.font = '900 54px "Rubik Variable", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('МОЛОКО', 128, 96)
-    ctx.fillStyle = '#5b2c25'
-    ctx.font = '700 25px "Rubik Variable", sans-serif'
-    ctx.fillText('для серьёзных', 128, 148)
-    ctx.fillText('желеек', 128, 180)
-  }
-  const tex = new CanvasTexture(c)
-  tex.colorSpace = SRGBColorSpace
-  return tex
-}
-
-const table = (): Mesh => {
+/** Поверхность, на которой стоит арена, с мягкой тенью вокруг неё. */
+const table = (t: Theme, halfX: number, halfZ: number): Mesh => {
   const geo = new CylinderGeometry(150, 150, 1, 64)
   const mat = new ShaderMaterial({
     uniforms: {
-      uA: { value: new Color(HEX.table) },
-      uB: { value: new Color(HEX.tableDark) },
-      uFog: { value: new Color(HEX.skyLow) },
+      uA: { value: new Color(t.table) },
+      uB: { value: new Color(t.tableDark) },
+      uFog: { value: new Color(t.skyLow) },
+      uGrain: { value: t.grain },
+      uHalf: { value: new Vector2(halfX + 1, halfZ + 1) },
     },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform vec3 uA; uniform vec3 uB; uniform vec3 uFog; varying vec3 vP;
+      uniform vec3 uA; uniform vec3 uB; uniform vec3 uFog; uniform vec2 uHalf; uniform float uGrain; varying vec3 vP;
       void main() {
         float plank = abs(fract(vP.z / 9.0) - 0.5) * 9.0;
         float id = floor(vP.z / 9.0);
         float grain = sin(vP.x * 0.35 + sin(vP.z * 1.7 + id) * 2.2 + id * 9.0);
-        vec3 c = mix(uA, uB, smoothstep(0.7, 0.9, grain) * 0.6);
+        vec3 c = mix(uA, uB, smoothstep(0.7, 0.9, grain) * 0.6 * uGrain);
         c = mix(c, uB * 0.6, smoothstep(4.36, 4.42, plank));
-        // Тень под подносом арены.
-        vec2 q = max(abs(vP.xz) - vec2(23.0, 16.0), 0.0);
+        // Тень под ареной.
+        vec2 q = max(abs(vP.xz) - uHalf, 0.0);
         c *= mix(0.55, 1.0, smoothstep(0.0, 6.0, length(q)));
         c = mix(c, uFog, smoothstep(55.0, 140.0, length(vP.xz)));
         gl_FragColor = vec4(c, 1.0);
@@ -145,11 +59,11 @@ const table = (): Mesh => {
 }
 
 /** Кухня вдалеке: тёплый градиент, окно и плитка намёком. */
-const sky = (): Mesh => {
+const sky = (t: Theme): Mesh => {
   const mat = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { uLow: { value: new Color(HEX.skyLow) }, uHigh: { value: new Color(HEX.skyHigh) } },
+    uniforms: { uLow: { value: new Color(t.skyLow) }, uHigh: { value: new Color(t.skyHigh) } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
       uniform vec3 uLow; uniform vec3 uHigh; varying vec3 vP;
@@ -176,10 +90,13 @@ const sky = (): Mesh => {
   return m
 }
 
-/** Обочина арены: поднос и гигантская еда вокруг. На игру не влияет. */
-export const createScenery = (): Group => {
-  const g = new Group()
-  const parts = [
+const model = (parts: readonly BufferGeometry[]): Group => toonModel(mergeParts(parts), 0.07, false).group
+
+const kitchen = (): readonly Group[] => {
+  const milk = milkCarton()
+  milk.position.set(-38, TABLE_Y, -6)
+  milk.rotation.y = 1.25
+  const food = model([
     paintPart(new RoundedBoxGeometry(47, 1, 33, 2, 0.4), HEX.coral, at(0, TABLE_Y + 0.62, 0)),
     ...jar(-36, -27, HEX.tomato, HEX.wafer),
     ...jar(-24, -33, '#ff9a3d', HEX.cream, 0.8),
@@ -193,11 +110,60 @@ export const createScenery = (): Group => {
     ...spoon(17, 25, 1.1),
     ...cookieStack(-19, 27, 8),
     ...cookieStack(39, -4, 11),
-  ]
-  g.add(sky(), table(), toonModel(mergeParts(parts), 0.07, false).group)
+  ])
+  return [food, milk]
+}
+
+/** Торт стоит на блюде, вокруг сладкий стол. */
+const party = (): readonly Group[] => [
+  model([
+    paintPart(new CylinderGeometry(25, 21, 1, 56), HEX.sugar, at(0, TABLE_Y + 0.62, 0)),
+    paintPart(new TorusGeometry(24.6, 0.5, 8, 72), HEX.rose, at(0, TABLE_Y + 1, 0, Math.PI / 2)),
+    ...candle(-33, -20, 17, HEX.coral),
+    ...candle(-27, -28, 22, HEX.rose),
+    ...candle(31, -24, 20, HEX.coral),
+    ...candle(36, 15, 15, HEX.rose),
+    ...candle(-34, 21, 18, HEX.coral),
+    ...cupcake(-9, -32, HEX.rose),
+    ...cupcake(3, -35, HEX.cream),
+    ...macarons(17, -31, [HEX.rose, '#ffb85c', HEX.coral]),
+    ...macarons(-39, 2, [HEX.choco, HEX.rose]),
+    ...strawberry(-19, 29, 1.1),
+    ...strawberry(-11, 32, 0.9, -0.6),
+    ...strawberry(35, -4, 1.2, 0.3),
+    ...cherry(39, -12, 1),
+    ...spoon(15, 30, 1.25),
+  ]),
+]
+
+/** Полка холодильника: рядом продукты, лампочка светит сверху. */
+const shelf = (): readonly Group[] => {
   const milk = milkCarton()
-  milk.position.set(-38, TABLE_Y, -6)
-  milk.rotation.y = 1.25
-  g.add(milk)
+  milk.position.set(-19, TABLE_Y, -31)
+  milk.rotation.y = 0.35
+  const food = model([
+    paintPart(new RoundedBoxGeometry(51, 1, 23, 2, 0.4), HEX.glassLine, at(0, TABLE_Y + 0.62, 0)),
+    ...bottle(-34, -22, HEX.tomato, HEX.cream),
+    ...bottle(-4, -33, '#f08a3c', HEX.choco, 0.95),
+    ...bottle(38, -14, HEX.choco, HEX.tomato, 0.9),
+    ...jar(9, -30, HEX.tomato, HEX.wafer),
+    ...jar(22, -32, '#ff9a3d', HEX.coral, 0.85),
+    ...cheeseWheel(-38, 6, 0.4),
+    ...eggs(4, 28, 5),
+    ...cheeseWheel(-22, 28, 2.2),
+    ...strawberry(33, 22, 1.1),
+    ...strawberry(39, 17, 0.9, -0.4),
+    ...cherry(24, 27, 1),
+  ])
+  return [food, milk]
+}
+
+const AROUND: Readonly<Record<MapId, () => readonly Group[]>> = { tray: kitchen, cake: party, fridge: shelf }
+
+/** Обочина арены: стол и гигантская еда вокруг. На игру не влияет. */
+export const createScenery = (map: ArenaMap): Group => {
+  const theme = THEMES[map.id]
+  const g = new Group()
+  g.add(sky(theme), table(theme, map.halfX, map.halfZ), ...AROUND[map.id]())
   return g
 }

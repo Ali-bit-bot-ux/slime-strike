@@ -95,6 +95,16 @@ export const sounds = {
     s.sweep({ from: last ? 1050 : 700, to: last ? 1000 : 670, time: last ? 0.3 : 0.09, gain: 0.3, type: 'triangle' })
   },
 
+  /** Кто-то сел на трон: свой — фанфара вверх, чужой — вниз. */
+  throne(s: Synth, own: boolean): void {
+    const tune = own ? [523, 659, 988] : [392, 330, 262]
+    tune.forEach((f, i) => s.sweep({ from: f, to: f, time: 0.16, gain: 0.3, type: 'triangle', delay: i * 0.09 }))
+  },
+
+  throneLost(s: Synth): void {
+    s.sweep({ from: 520, to: 210, time: 0.32, gain: 0.3, type: 'triangle' })
+  },
+
   finale(s: Synth, won: boolean): void {
     const tune = won ? [523, 659, 784, 1047, 784, 1047] : [440, 415, 392, 330]
     const pace = won ? 0.13 : 0.27

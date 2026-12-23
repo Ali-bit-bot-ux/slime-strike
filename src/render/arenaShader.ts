@@ -11,6 +11,7 @@ varying vec4 vRect;
 varying vec4 vLocal;
 varying vec3 vU;
 varying vec3 vV;
+varying vec3 vSpot;
 flat varying float vLook;
 `
 
@@ -21,6 +22,8 @@ vLocal = aLocal;
 vU = normalize(normalMatrix * aU);
 vV = normalize(normalMatrix * aV);
 vLook = aLook;
+// Место на карте и признак верхней грани.
+vSpot = vec3(position.x, position.z, step(0.5, normal.y));
 `
 
 export const ARENA_FRAGMENT_PARS = /* glsl */ `
@@ -31,14 +34,18 @@ uniform vec2 uAtlas;
 uniform vec3 uTeamA;
 uniform vec3 uTeamB;
 uniform vec3 uInk;
-uniform vec3 uBase[6];
-uniform vec3 uLine[6];
+uniform vec3 uBase[11];
+uniform vec3 uLine[11];
+/** Половины сторон трона и признак режима. */
+uniform vec3 uThrone;
+uniform vec3 uThroneColor;
 uniform vec3 uSunView;
 varying vec2 vPaint;
 varying vec4 vRect;
 varying vec4 vLocal;
 varying vec3 vU;
 varying vec3 vV;
+varying vec3 vSpot;
 flat varying float vLook;
 float gWet = 0.0;
 vec3 gPaintNormal = vec3(0.0);
@@ -87,6 +94,47 @@ vec3 cookieColor(vec2 m, float px) {
   float chip = 1.0 - smoothstep(0.13, 0.17, length(fract(m * 2.2) - r.rg * 0.5 - 0.25));
   return mix(uBase[5] * (0.93 + 0.12 * noise(m, 7.0, px).r), uLine[5], chip * step(0.35, r.b));
 }
+/** Крем: мягкие волны, как от кондитерского мешка. */
+vec3 creamColor(vec2 m, vec2 fw, float px) {
+  float wave = stripe(m.y + sin(m.x * 3.1) * 0.12, 0.5, fw.y + fw.x * 0.4);
+  return mix(uBase[6], uLine[6], wave * 0.5) * (0.98 + 0.04 * noise(m, 6.0, px).r);
+}
+/** Торт сверху: глазурь с посыпкой. Сбоку: коржи с прослойкой и потёками. */
+vec3 glazeColor(vec2 m) {
+  vec2 cell = floor(m * 1.7);
+  vec4 r = textureLod(uNoise, (cell * 5.0 + 0.5) / 256.0, 0.0);
+  vec2 q = fract(m * 1.7) - 0.3 - r.rg * 0.4;
+  float a = r.b * 6.28;
+  q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
+  float bit = (1.0 - smoothstep(0.12, 0.15, abs(q.x))) * (1.0 - smoothstep(0.03, 0.05, abs(q.y)));
+  return mix(uBase[6], mix(uLine[7], uBase[5], step(0.5, r.a)), bit * step(0.3, r.r));
+}
+vec3 spongeColor(vec2 m, vec2 fw, float px, float height) {
+  float pores = smoothstep(0.62, 0.72, noise(m, 9.0, px).r);
+  vec3 c = mix(uBase[7], uBase[7] * 0.86, pores);
+  float layer = 1.0 - smoothstep(0.09 - fw.y, 0.09 + fw.y, abs(fract(m.y / 0.8) - 0.5) * 0.8);
+  c = mix(c, uLine[7], layer);
+  float drip = 0.26 + 0.2 * sin(m.x * 2.3) * sin(m.x * 5.1 + 1.0);
+  return mix(c, uBase[6], smoothstep(-fw.y, fw.y, m.y - height + drip));
+}
+/** Стенка холодильника: гладкий пластик с рёбрами и налётом инея. */
+vec3 frostColor(vec2 m, vec2 fw, float px) {
+  float rib = max(gridLine(m.x, 2.0, 0.04, fw.x), gridLine(m.y, 2.0, 0.04, fw.y));
+  float ice = smoothstep(0.5, 0.75, noise(m, 0.9, px).r * 0.6 + noise(m, 3.3, px).g * 0.4);
+  return mix(mix(uBase[8], uLine[8], rib), vec3(1.0), ice * 0.45);
+}
+vec3 cheeseColor(vec2 m, float px) {
+  vec2 cell = floor(m * 1.4);
+  vec4 r = textureLod(uNoise, (cell * 11.0 + 0.5) / 256.0, 0.0);
+  float d = length(fract(m * 1.4) - 0.3 - r.rg * 0.4);
+  float hole = 1.0 - smoothstep(0.1 + r.b * 0.12, 0.13 + r.b * 0.12, d);
+  return mix(uBase[9] * (0.97 + 0.05 * noise(m, 4.0, px).r), uLine[9], hole * step(0.3, r.a));
+}
+/** Стеклянная полка с косыми бликами. */
+vec3 glassColor(vec2 m, vec2 fw) {
+  float shine = stripe(m.x + m.y, 3.0, fw.x + fw.y) * stripe(m.x + m.y + 0.5, 1.5, fw.x + fw.y);
+  return mix(mix(uBase[10], vec3(1.0), shine * 0.4), uLine[10], gridLine(m.x, 4.0, 0.05, fw.x));
+}
 
 vec2 paintAt(vec2 p) {
   return texture2D(uPaint, clamp(p, vRect.xy + 0.5, vRect.zw - 0.5) / uAtlas).rg;
@@ -106,7 +154,13 @@ export const ARENA_MAP_FRAGMENT = /* glsl */ `
   else if (look == 2) c = chocoColor(m, fw);
   else if (look == 3) c = sugarColor(m, px);
   else if (look == 4) c = boardColor(m, fw, px);
-  else c = cookieColor(m, px);
+  else if (look == 5) c = cookieColor(m, px);
+  else if (look == 6) c = creamColor(m, fw, px);
+  else if (look == 7 && vSpot.z > 0.5) c = glazeColor(m);
+  else if (look == 7) c = spongeColor(m, fw, px, vLocal.w);
+  else if (look == 8) c = frostColor(m, fw, px);
+  else if (look == 9) c = cheeseColor(m, px);
+  else c = glassColor(m, fw);
 
   if (vRect.z > vRect.x) {
     vec2 p = vPaint + (noise(m, 5.0, px).ba - 0.5) * 1.5;
@@ -137,6 +191,16 @@ export const ARENA_MAP_FRAGMENT = /* glsl */ `
     }
     float ao = texture2D(uAO, clamp(vPaint, vRect.xy + 2.0, vRect.zw - 2.0) / uAtlas).r;
     c *= mix(vec3(0.62, 0.5, 0.56), vec3(1.0), ao);
+  }
+  // Рамка трона: полоса на полу поверх краски, цвет показывает хозяина.
+  if (uThrone.z > 0.5 && vSpot.z > 0.5) {
+    vec2 q = uThrone.xy - abs(vSpot.xy);
+    float d = min(q.x, q.y);
+    float band = smoothstep(-px, px, d) * (1.0 - smoothstep(0.34 - px, 0.34 + px, d));
+    float body = smoothstep(0.07 - px, 0.07 + px, d) * (1.0 - smoothstep(0.27 - px, 0.27 + px, d));
+    c = mix(c, uInk, band);
+    c = mix(c, uThroneColor, body);
+    gWet *= 1.0 - band;
   }
   // Чернильная кромка по краям граней.
   vec2 e = min(m, vLocal.zw - m);

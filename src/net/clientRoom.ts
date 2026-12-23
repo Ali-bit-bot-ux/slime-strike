@@ -1,7 +1,6 @@
-import type { Difficulty } from '../core/bot'
 import { textToBytes } from './base64'
 import { ClientSession } from './clientSession'
-import type { ClientMessage, DenyReason, HostMessage, LobbyMember, RosterEntry, Snapshot } from './protocol'
+import type { ClientMessage, DenyReason, HostMessage, LobbyMember, LobbyRules, MatchRules, RosterEntry, Snapshot } from './protocol'
 import { PROTOCOL, decodeHost, encodeClient } from './protocol'
 import type { Link } from './transport'
 
@@ -12,10 +11,8 @@ const MAX_BAD = 40
 
 export type EndReason = DenyReason | 'host-left' | 'lost' | 'broken'
 
-export interface ClientLobby {
+export interface ClientLobby extends LobbyRules {
   readonly members: readonly LobbyMember[]
-  readonly teamSize: number
-  readonly difficulty: Difficulty
 }
 
 export interface ClientRoomEvents {
@@ -26,6 +23,7 @@ export interface ClientRoomEvents {
 }
 
 interface Pending {
+  readonly rules: MatchRules
   readonly snap: Snapshot
   readonly roster: readonly RosterEntry[]
 }
@@ -87,7 +85,7 @@ export class ClientRoom {
         return this.events.onLobby(m)
       case 'start':
         this.session = null
-        this.pending = { snap: m.snap, roster: m.roster }
+        this.pending = { rules: m.rules, snap: m.snap, roster: m.roster }
         this.parts = []
         return
       case 'paint':
@@ -121,7 +119,8 @@ export class ClientRoom {
     if (this.session) return this.session.loadPaint(bytes)
     if (!this.pending) return
     try {
-      this.session = new ClientSession(this.selfId, this.pending.snap, this.pending.roster, bytes, (msg) => this.send(msg))
+      const { rules, snap, roster } = this.pending
+      this.session = new ClientSession(this.selfId, rules, snap, roster, bytes, (msg) => this.send(msg))
     } catch {
       return this.end('broken')
     }

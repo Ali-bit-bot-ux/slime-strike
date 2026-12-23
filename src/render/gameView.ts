@@ -16,14 +16,15 @@ import type { GameEvent } from '../core/events'
 import { eyeHeight } from '../core/movement'
 import type { Vec3 } from '../core/vec'
 import { clamp, lerp, lookDir } from '../core/vec'
-import { getArena } from '../core/world'
-import { ArenaMesh } from './arenaMesh'
+import { leaderOf } from '../core/mode'
+import type { ArenaMap } from '../core/map'
+import { Crown } from './crown'
 import { Effects } from './effects'
 import { Jelly } from './jelly'
 import { NameTags } from './nameTags'
-import { HEX } from './palette'
+import type { MapScene } from './mapScene'
+import { mapScene } from './mapScene'
 import { ResolutionGovernor } from './resolution'
-import { createScenery } from './scenery'
 import { ViewModel } from './viewmodel'
 
 const BASE_FOV = 72
@@ -43,7 +44,12 @@ export class GameView {
   readonly renderer: WebGLRenderer
   private readonly scene = new Scene()
   private readonly camera = new PerspectiveCamera(BASE_FOV, 1, 0.06, 420)
-  private readonly arena: ArenaMesh
+  private place: MapScene | null = null
+  private readonly sun = new DirectionalLight('#ffffff', 1.45)
+  private readonly hemi = new HemisphereLight('#ffffff', '#ffffff', 1.2)
+  private readonly ambient = new AmbientLight('#ffffff', 0.82)
+  private readonly fog = new Fog('#ffffff', 60, 170)
+  private readonly crown = new Crown()
   private readonly effects = new Effects()
   private readonly gun = new ViewModel()
   private readonly tags = new NameTags()
@@ -63,12 +69,9 @@ export class GameView {
     this.renderer.shadowMap.type = PCFShadowMap
     this.renderer.autoClear = false
     this.renderer.info.autoReset = false
-    const { map, surfaces } = getArena()
-    this.arena = new ArenaMesh(map, surfaces)
-    this.scene.background = new Color(HEX.skyLow)
-    this.scene.fog = new Fog(HEX.skyLow, 60, 170)
-    this.scene.add(this.arena.mesh, createScenery(), this.effects.group, this.tags.group)
-    this.addLights()
+    this.scene.fog = this.fog
+    this.scene.add(this.effects.group, this.tags.group, this.crown.group, this.sun, this.hemi, this.ambient)
+    this.setUpSun()
     this.governor = new ResolutionGovernor((ratio) => {
       this.renderer.setPixelRatio(ratio)
       this.resize()
@@ -77,21 +80,39 @@ export class GameView {
     window.addEventListener('resize', this.resize)
   }
 
-  private addLights(): void {
-    const sun = new DirectionalLight('#fff1dc', 1.45)
+  private setUpSun(): void {
+    const { sun } = this
     sun.position.copy(SUN)
     sun.castShadow = true
     sun.shadow.mapSize.set(2048, 2048)
-    const cam = sun.shadow.camera
-    cam.left = -27
-    cam.right = 27
-    cam.top = 24
-    cam.bottom = -24
-    cam.near = 1
-    cam.far = 75
+    sun.shadow.camera.near = 1
+    sun.shadow.camera.far = 75
     sun.shadow.bias = -0.0006
     sun.shadow.normalBias = 0.035
-    this.scene.add(sun, new HemisphereLight('#fff4ee', '#eeb0a2', 1.2), new AmbientLight('#ffe8e4', 0.82))
+  }
+
+  /** Меняет арену, всё вокруг неё и свет, если матч идёт на другой карте. */
+  private usePlace(map: ArenaMap): MapScene {
+    if (this.place?.map === map) return this.place
+    if (this.place) this.scene.remove(this.place.arena.mesh, this.place.around)
+    const next = mapScene(map.id)
+    this.place = next
+    this.scene.add(next.arena.mesh, next.around)
+    const { theme } = next
+    this.scene.background = new Color(theme.skyLow)
+    this.fog.color.set(theme.skyLow)
+    this.sun.color.set(theme.sun)
+    this.hemi.color.set(theme.hemiSky)
+    this.hemi.groundColor.set(theme.hemiGround)
+    this.ambient.color.set(theme.ambient)
+    // Тени считаем ровно на размер арены: так они чётче.
+    const cam = this.sun.shadow.camera
+    cam.left = -map.halfX - 5
+    cam.right = map.halfX + 5
+    cam.top = map.halfZ + 9
+    cam.bottom = -map.halfZ - 9
+    cam.updateProjectionMatrix()
+    return next
   }
 
   private readonly resize = (): void => {
@@ -104,21 +125,26 @@ export class GameView {
   }
 
   /** Прогоняет шейдеры заранее, чтобы первый выстрел не дёргал кадр. */
-  warmUp(): void {
+  warmUp(map: ArenaMap): void {
+    this.usePlace(map)
     this.renderer.compile(this.scene, this.camera)
     this.renderer.compile(this.gun.scene, this.gun.camera)
   }
 
   render(frame: Frame, events: readonly GameEvent[], dt: number, mode: CameraMode): void {
     this.time += dt
+    const { arena } = this.usePlace(frame.map)
     this.syncJellies(frame, dt, mode)
-    this.placeCamera(frame.self, dt, mode)
+    this.placeCamera(frame, dt, mode)
     for (const e of events) this.play(e, frame, mode)
     this.effects.update(dt, this.camera.position)
-    this.arena.sync(frame.paint)
+    arena.sync(frame.paint)
+    const throne = frame.score.mode === 'throne' ? frame.map.throne : null
+    arena.setThrone(throne, frame.score.holder)
+    this.crown.update(throne, frame.score.holder, this.camera, this.time, dt)
     this.tags.update(mode === 'play' ? frame.actors : [], frame.self.team, this.camera)
     this.camera.updateMatrixWorld()
-    this.arena.setSun(this.tmp.copy(SUN).normalize().transformDirection(this.camera.matrixWorldInverse))
+    arena.setSun(this.tmp.copy(SUN).normalize().transformDirection(this.camera.matrixWorldInverse))
     this.renderer.info.reset()
     this.renderer.clear()
     this.renderer.render(this.scene, this.camera)
@@ -132,8 +158,7 @@ export class GameView {
 
   private syncJellies(frame: Frame, dt: number, mode: CameraMode): void {
     const present = new Set(frame.actors.map((a) => a.id))
-    const { lime, berry } = frame.coverage
-    const winner = frame.phase !== 'ended' || lime === berry ? 0 : lime > berry ? 1 : 2
+    const winner = frame.phase === 'ended' ? leaderOf(frame.score) : 0
     for (const [id, e] of this.jellies) {
       if (!present.has(id)) this.dropJelly(id, e)
     }
@@ -161,10 +186,11 @@ export class GameView {
     this.jellies.delete(id)
   }
 
-  private placeCamera(s: SelfView, dt: number, mode: CameraMode): void {
+  private placeCamera(f: Frame, dt: number, mode: CameraMode): void {
+    const s = f.self
     if (mode === 'orbit') {
       const a = this.time * 0.07 + 0.6
-      this.camera.position.set(Math.cos(a) * 25, 13 + Math.sin(this.time * 0.11) * 2, Math.sin(a) * 19)
+      this.camera.position.set(Math.cos(a) * (f.map.halfX + 3), 13 + Math.sin(this.time * 0.11) * 2, Math.sin(a) * (f.map.halfZ + 4))
       this.camera.lookAt(0, 0.4, 0)
       this.setFov(52, dt)
       return

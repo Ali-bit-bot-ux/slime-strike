@@ -1,4 +1,8 @@
 import type { Difficulty } from '../core/bot'
+import type { MapId } from '../core/map'
+import { mapIdOf } from '../core/maps'
+import type { ModeId } from '../core/mode'
+import { modeIdOf } from '../core/mode'
 import { clamp } from '../core/vec'
 import { cleanName } from '../net/names'
 
@@ -7,6 +11,8 @@ export interface Settings {
   readonly sensitivity: number
   readonly sound: number
   readonly music: number
+  readonly map: MapId
+  readonly mode: ModeId
   readonly teamSize: number
   readonly difficulty: Difficulty
 }
@@ -19,6 +25,8 @@ const DEFAULTS: Settings = {
   sensitivity: 1,
   sound: 0.7,
   music: 0.35,
+  map: 'tray',
+  mode: 'paint',
   teamSize: 3,
   difficulty: 'normal',
 }
@@ -34,6 +42,8 @@ export const parseSettings = (raw: unknown): Settings => {
     sensitivity: numberIn(o['sensitivity'], 0.1, 4, DEFAULTS.sensitivity),
     sound: numberIn(o['sound'], 0, 1, DEFAULTS.sound),
     music: numberIn(o['music'], 0, 1, DEFAULTS.music),
+    map: mapIdOf(o['map']) ?? DEFAULTS.map,
+    mode: modeIdOf(o['mode']) ?? DEFAULTS.mode,
     teamSize: Math.round(numberIn(o['teamSize'], 1, 3, DEFAULTS.teamSize)),
     difficulty: difficulty === 'easy' || difficulty === 'normal' || difficulty === 'hard' ? difficulty : DEFAULTS.difficulty,
   }

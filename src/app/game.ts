@@ -2,6 +2,7 @@ import { SoundDirector } from '../audio/director'
 import type { PlayerInput } from '../core/actor'
 import { BERRY, LIME, PAINT } from '../core/config'
 import type { GameEvent } from '../core/events'
+import { leaderOf } from '../core/mode'
 import { cleanName } from '../net/names'
 import { GameView } from '../render/gameView'
 import { Hud } from '../ui/hud'
@@ -22,6 +23,9 @@ const MAX_FRAME = 0.1
 const LOCK_WAIT = 500
 const RELOCK_DELAY = 1300
 const RESULT_DELAY = 1400
+const DEMO_DELAY = 40
+/** Столько кнопки итогов не нажимаются. */
+const CALM_DELAY = 900
 /** Кадра нет дольше этого — вкладка свёрнута, мир ведёт фоновый таймер. */
 const FRAME_GAP = 80
 
@@ -36,6 +40,7 @@ export class Game implements Stage {
   private last = performance.now()
   private lastDraw = performance.now()
   private relock = 0
+  private demoTimer = 0
   private frameNow: Frame
   private readonly view: GameView
   private readonly hud: Hud
@@ -60,7 +65,7 @@ export class Game implements Stage {
   }
 
   start(): void {
-    this.view.warmUp()
+    this.view.warmUp(this.frameNow.map)
     const code = invitedCode()
     if (code) this.rooms.askCode(code)
     else this.showMenu()
@@ -79,7 +84,8 @@ export class Game implements Stage {
 
   /** Фон меню — настоящий матч ботов. */
   private demo(): HostSession {
-    return new HostSession({ teamSize: 3, difficulty: 'normal', seed: randomSeed() }, null)
+    const { map, mode } = this.settings
+    return new HostSession({ map, mode, teamSize: 3, difficulty: 'normal', seed: randomSeed() }, null)
   }
 
   // ---------- Цикл ----------
@@ -150,18 +156,41 @@ export class Game implements Stage {
 
   // ---------- Экраны ----------
 
-  show(screen: HTMLElement | null): void {
+  show(screen: HTMLElement | null, focus = true): void {
+    const old = this.ui.firstElementChild
+    if (screen && old instanceof HTMLElement && screen.dataset['screen'] && old.dataset['screen'] === screen.dataset['screen']) {
+      return this.redraw(old, screen)
+    }
     this.ui.replaceChildren(...(screen ? [screen] : []))
-    const first = screen?.querySelector<HTMLElement>('.btn.main')
-    first?.focus({ preventScroll: true })
+    if (focus) screen?.querySelector<HTMLElement>('.btn.main')?.focus({ preventScroll: true })
+  }
+
+  /** Тот же экран с новыми данными: фокус и прокрутка остаются на месте. */
+  private redraw(old: HTMLElement, next: HTMLElement): void {
+    const controls = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('button, input')]
+    const at = controls(old).findIndex((el) => el === document.activeElement)
+    const top = old.scrollTop
+    this.ui.replaceChildren(next)
+    next.scrollTop = top
+    if (at >= 0) controls(next)[at]?.focus({ preventScroll: true })
   }
 
   readonly change = (patch: Partial<Settings>): void => {
     const name = patch.name === undefined ? this.settings.name : cleanName(patch.name) || this.settings.name
-    this.settings = parseSettings({ ...this.settings, ...patch, name })
+    const before = this.settings
+    this.settings = parseSettings({ ...before, ...patch, name })
+    // Выбранные карта и режим сразу видны за меню.
+    const other = before.map !== this.settings.map || before.mode !== this.settings.mode
+    if (other && this.mode === 'menu') this.refreshDemo()
     this.input.sensitivity = this.settings.sensitivity
     this.sound.setVolumes(this.settings.sound, this.settings.music)
     saveSettings(this.settings)
+  }
+
+  /** Новая карта готовится не мгновенно, поэтому сначала даём кнопке нажаться. */
+  private refreshDemo(): void {
+    window.clearTimeout(this.demoTimer)
+    this.demoTimer = window.setTimeout(() => this.mode === 'menu' && this.swapSession(this.demo()), DEMO_DELAY)
   }
 
   readonly showMenu = (): void => {
@@ -178,10 +207,10 @@ export class Game implements Stage {
   }
 
   private readonly startSolo = (): void => {
-    const { teamSize, difficulty, name } = this.settings
+    const { map, mode, teamSize, difficulty, name } = this.settings
     const team = Math.random() < 0.5 ? LIME : BERRY
     this.enterMatch(
-      new HostSession({ teamSize, difficulty, seed: randomSeed(), duration: devDuration() }, { id: HOST_ID, name, team }),
+      new HostSession({ map, mode, teamSize, difficulty, seed: randomSeed(), duration: devDuration() }, { id: HOST_ID, name, team }),
     )
   }
 
@@ -249,16 +278,19 @@ export class Game implements Stage {
     this.input.unlock()
     this.hud.show(false)
     const f = this.frameNow
-    const { lime, berry } = f.coverage
-    const winner = lime === berry ? 0 : lime > berry ? LIME : BERRY
     const guest = this.rooms.active && !this.rooms.isHost
-    this.show(
-      resultScreen({ winner, coverage: f.coverage }, f.self.team, f.actors, PAINT.cell * PAINT.cell, {
-        again: guest ? null : this.rooms.isHost ? this.rooms.start : this.startSolo,
-        lobby: this.rooms.isHost ? this.rooms.backToLobby : null,
-        leave: this.leaveMatch,
-      }),
-    )
+    const screen = resultScreen({ winner: leaderOf(f.score), score: f.score, coverage: f.coverage }, f.self.team, f.actors, PAINT.cell * PAINT.cell, {
+      again: guest ? null : this.rooms.isHost ? this.rooms.start : this.startSolo,
+      lobby: this.rooms.isHost ? this.rooms.backToLobby : null,
+      leave: this.leaveMatch,
+    })
+    // Матч может кончиться внезапно, а игрок ещё прыгает и стреляет: не даём случайно проскочить итоги.
+    const actions = screen.querySelector<HTMLElement>('.row')
+    if (actions) {
+      actions.inert = true
+      window.setTimeout(() => (actions.inert = false), CALM_DELAY)
+    }
+    this.show(screen, false)
   }
 
   /** Только для проверки в режиме разработки. */

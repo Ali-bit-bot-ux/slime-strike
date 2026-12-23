@@ -2,6 +2,10 @@ import type { ShotRequest } from '../core/actor'
 import type { Difficulty } from '../core/bot'
 import type { Team } from '../core/config'
 import type { GameEvent, Phase } from '../core/events'
+import type { MapId } from '../core/map'
+import { mapIdOf } from '../core/maps'
+import type { MatchScore, ModeId } from '../core/mode'
+import { modeIdOf } from '../core/mode'
 import type { Form } from '../core/movement'
 import type { Vec3 } from '../core/vec'
 import type { WeaponId } from '../core/weapons'
@@ -11,7 +15,7 @@ import { eventFromWire, eventToWire } from './eventCodec'
 import { cleanName } from './names'
 
 /** Меняется при любой правке сообщений: разные версии игры не соединяются. */
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 export const MAX_CLIENT_MESSAGE = 1024
 export const MAX_HOST_MESSAGE = 64 * 1024
 export const PAINT_CHUNK = 12000
@@ -76,20 +80,39 @@ export interface ActorSnap {
   readonly painted: number
 }
 
+/** Очки режима. В «Закрась всё» гость считает площадь сам, по своей копии краски. */
+export type Points = Pick<MatchScore, 'lime' | 'berry' | 'holder'>
+
 export interface Snapshot {
   readonly time: number
   readonly phase: Phase
   readonly phaseLeft: number
+  readonly points: Points
   readonly actors: readonly ActorSnap[]
 }
 
 export type DenyReason = 'full' | 'version'
 
+/** Что выбрано в лобби. */
+export interface LobbyRules {
+  readonly map: MapId
+  readonly mode: ModeId
+  readonly teamSize: number
+  readonly difficulty: Difficulty
+}
+
+/** Правила идущего матча. */
+export interface MatchRules {
+  readonly map: MapId
+  readonly mode: ModeId
+  readonly goal: number
+}
+
 export type HostMessage =
   | { readonly t: 'welcome'; readonly id: number }
   | { readonly t: 'deny'; readonly why: DenyReason }
-  | { readonly t: 'lobby'; readonly members: readonly LobbyMember[]; readonly teamSize: number; readonly difficulty: Difficulty }
-  | { readonly t: 'start'; readonly snap: Snapshot; readonly roster: readonly RosterEntry[] }
+  | ({ readonly t: 'lobby'; readonly members: readonly LobbyMember[] } & LobbyRules)
+  | { readonly t: 'start'; readonly rules: MatchRules; readonly snap: Snapshot; readonly roster: readonly RosterEntry[] }
   | { readonly t: 'roster'; readonly roster: readonly RosterEntry[] }
   | { readonly t: 'paint'; readonly index: number; readonly count: number; readonly data: string }
   | { readonly t: 'check'; readonly hash: number }
@@ -188,6 +211,8 @@ const snapToWire = (s: Snapshot): Raw => ({
   T: pack1(s.time),
   ph: PHASES.indexOf(s.phase),
   l: pack1(s.phaseLeft, 100),
+  // Без округления: по этим числам гость решает, кто победил.
+  p: [s.points.lime, s.points.berry, s.points.holder],
   a: s.actors.map((a) => [
     a.id,
     ...pack3(a.pos, 100),
@@ -226,14 +251,30 @@ const readActor = (v: unknown): ActorSnap | null => {
   }
 }
 
+const readPoints = (v: unknown): Points | null => {
+  const raw = listOf(v, 3, (x) => num(x, 0, 1e5))
+  if (raw?.length !== 3) return null
+  const holder = raw[2] === 0 ? 0 : teamOf(raw[2])
+  return holder === null ? null : { lime: raw[0]!, berry: raw[1]!, holder }
+}
+
+const readRules = (v: unknown): MatchRules | null => {
+  const o = asObject(v)
+  const map = mapIdOf(o?.['map'])
+  const mode = modeIdOf(o?.['mode'])
+  const goal = int(o?.['goal'], 0, 10000)
+  return map && mode && goal !== null ? { map, mode, goal } : null
+}
+
 const readSnap = (v: unknown): Snapshot | null => {
   const o = asObject(v)
   if (!o) return null
   const time = num(o['T'], 0, 1e6)
   const phase = PHASES[int(o['ph'], 0, 2) ?? -1]
   const phaseLeft = num(o['l'], 0, 3600)
+  const points = readPoints(o['p'])
   const actors = listOf(o['a'], MAX_ACTORS, readActor)
-  return time === null || !phase || phaseLeft === null || !actors ? null : { time, phase, phaseLeft, actors }
+  return time === null || !phase || phaseLeft === null || !points || !actors ? null : { time, phase, phaseLeft, points, actors }
 }
 
 const readMember = (v: unknown): LobbyMember | null => {
@@ -252,7 +293,7 @@ const readRoster = (v: unknown): readonly RosterEntry[] | null =>
 
 export const encodeHost = (m: HostMessage): string => {
   if (m.t === 'snap') return JSON.stringify({ t: 'snap', s: snapToWire(m.snap) })
-  if (m.t === 'start') return JSON.stringify({ t: 'start', s: snapToWire(m.snap), roster: m.roster })
+  if (m.t === 'start') return JSON.stringify({ t: 'start', rules: m.rules, s: snapToWire(m.snap), roster: m.roster })
   if (m.t === 'events') return JSON.stringify({ t: 'events', l: m.list.map(eventToWire) })
   return JSON.stringify(m)
 }
@@ -261,7 +302,9 @@ const readLobby = (o: Raw): HostMessage | null => {
   const members = listOf(o['members'], MAX_ACTORS, readMember)
   const teamSize = int(o['teamSize'], 1, 3)
   const difficulty = LEVELS.find((l) => l === o['difficulty'])
-  return members && teamSize !== null && difficulty ? { t: 'lobby', members, teamSize, difficulty } : null
+  const map = mapIdOf(o['map'])
+  const mode = modeIdOf(o['mode'])
+  return members && teamSize !== null && difficulty && map && mode ? { t: 'lobby', members, map, mode, teamSize, difficulty } : null
 }
 
 const readEvents = (o: Raw): HostMessage | null => {
@@ -294,7 +337,8 @@ export const decodeHost = (data: unknown): HostMessage | null => {
     case 'start': {
       const snap = readSnap(o['s'])
       const roster = readRoster(o['roster'])
-      return snap && roster && { t: 'start', snap, roster }
+      const rules = readRules(o['rules'])
+      return snap && roster && rules && { t: 'start', rules, snap, roster }
     }
     case 'roster': {
       const roster = readRoster(o['roster'])

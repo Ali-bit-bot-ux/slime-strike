@@ -1,4 +1,4 @@
-import type { ArenaMap } from '../core/map'
+import type { ArenaMap, Solid } from '../core/map'
 import { raycast } from '../core/raycast'
 import type { Surface, SurfaceSet } from '../core/surfaces'
 import { cellPoint } from '../core/surfaces'
@@ -20,10 +20,20 @@ const hemisphere = (s: Surface): readonly Vec3[] => {
   return out
 }
 
+/** Тела, до которых луч вообще может достать: остальные проверять незачем. */
+const nearby = (map: ArenaMap, p: Vec3): readonly Solid[] =>
+  map.solids.filter(
+    (s) =>
+      p.x > s.min.x - REACH && p.x < s.max.x + REACH &&
+      p.y > s.min.y - REACH && p.y < s.max.y + REACH &&
+      p.z > s.min.z - REACH && p.z < s.max.z + REACH,
+  )
+
 const openness = (map: ArenaMap, p: Vec3, dirs: readonly Vec3[]): number => {
+  const solids = nearby(map, p)
   let sum = 0
   for (const d of dirs) {
-    const h = raycast(map.solids, p, d, REACH)
+    const h = raycast(solids, p, d, REACH)
     sum += h ? h.dist / REACH : 1
   }
   return sum / dirs.length

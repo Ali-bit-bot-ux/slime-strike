@@ -1,7 +1,7 @@
 import type { Actor, PlayerInput } from './actor'
 import { IDLE_INPUT, eyeOf } from './actor'
 import { centerOf } from './combat'
-import type { NavGraph } from './nav'
+import type { NavGraph, NavNode } from './nav'
 import { findPath, nearestNode } from './nav'
 import { isSubmerged } from './movement'
 import { hasLineOfSight } from './raycast'
@@ -30,6 +30,10 @@ export const SKILLS: Readonly<Record<Difficulty, BotSkill>> = {
 }
 
 const THINK_EVERY = 0.12
+/** Сколько мест бот обдумывает, выбирая цель. */
+const CHOICES = 16
+/** Насколько далеко от выстрела бот ищет стрелка и как долго помнит звук. */
+const HEARING = { radius: 8, memory: 4 } as const
 const RANGES: readonly (readonly [number, number])[] = [[6, 14], [1.5, 5], [12, 24]]
 
 interface Memory {
@@ -76,11 +80,16 @@ const freshMemory = (weapon: WeaponId): Memory => ({
 export class BotBrain {
   private mem: Memory
   private readonly nav: NavGraph
+  /** Места на троне. */
+  private readonly seats: readonly NavNode[]
+  private readonly seatIds: ReadonlySet<number>
   private readonly skill: BotSkill
   private readonly rng: Rng
 
-  constructor(nav: NavGraph, skill: BotSkill, weapon: WeaponId, rng: Rng) {
+  constructor(nav: NavGraph, seats: readonly NavNode[], skill: BotSkill, weapon: WeaponId, rng: Rng) {
     this.nav = nav
+    this.seats = seats
+    this.seatIds = new Set(seats.map((s) => s.id))
     this.skill = skill
     this.rng = rng
     this.mem = freshMemory(weapon)
@@ -182,16 +191,44 @@ export class BotBrain {
     return best
   }
 
-  /** Выбирает, куда идти: больше чужой краски, ближе, подальше от целей напарников. */
+  /** На троне команда из трёх отпускает одного бродить: иначе вся карта достанется соперникам. */
+  private guards(world: World, me: Actor): boolean {
+    if (world.mode !== 'throne') return false
+    const team = world.actors.filter((a) => a.team === me.team)
+    const bots = team.filter((a) => a.control === 'bot')
+    // Номера ботов после входов и выходов идут не подряд, поэтому бродит просто самый младший.
+    return !(team.length >= 3 && bots.length >= 2 && bots.every((b) => b.id >= me.id))
+  }
+
+  /** Насколько близко от места недавно стреляли соперники. Боты слышат, но сквозь стены не видят. */
+  private noiseNear(world: World, me: Actor, p: Vec3): number {
+    const near = world.actors.some((o) => {
+      const heard = o.team === me.team ? null : world.noiseOf(o.id)
+      return heard !== null && world.time - heard.time < HEARING.memory && distanceXZ(heard.pos, p) < HEARING.radius
+    })
+    return near ? 1 : 0
+  }
+
+  /** Чем место полезно: в каждом режиме бот ценит своё. */
+  private worth(world: World, me: Actor, n: NavNode, guard: boolean): number {
+    const need = world.paint.ratioAround(n.solid, n.pos, 1.5, me.team)
+    const way = distanceXZ(n.pos, me.move.pos)
+    if (world.mode === 'brawl') return need * 0.8 - way * 0.03 + this.noiseNear(world, me, n.pos) * 1.1
+    return need * 1.6 - way * 0.045 + (guard && this.seatIds.has(n.id) ? 1.3 : 0)
+  }
+
+  /** Выбирает, куда идти: где нужнее, ближе и подальше от целей напарников. */
   private plan(world: World, me: Actor, taken: readonly number[]): void {
     const nodes = this.nav.nodes
+    const guard = this.guards(world, me)
     let goal = -1
     let best = -Infinity
-    for (let i = 0; i < 16; i++) {
-      const n = nodes[Math.floor(this.rng() * nodes.length)]!
-      const need = world.paint.ratioAround(n.solid, n.pos, 1.5, me.team)
-      const crowd = taken.some((t) => t >= 0 && distanceXZ(nodes[t]!.pos, n.pos) < 7) ? 0.6 : 0
-      const score = need * 1.6 - distanceXZ(n.pos, me.move.pos) * 0.045 - crowd + this.rng() * 0.3
+    for (let i = 0; i < CHOICES; i++) {
+      const from = guard && i % 2 === 0 ? this.seats : nodes
+      const n = from[Math.floor(this.rng() * from.length)]!
+      const gap = from === this.seats ? 2.5 : 7
+      const crowd = taken.some((t) => t >= 0 && distanceXZ(nodes[t]!.pos, n.pos) < gap) ? 0.6 : 0
+      const score = this.worth(world, me, n, guard) - crowd + this.rng() * 0.3
       if (score > best) {
         best = score
         goal = n.id

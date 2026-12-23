@@ -16,7 +16,8 @@ import {
   Vector2,
   Vector3,
 } from 'three'
-import type { ArenaMap, BoxSolid, Look, RampSolid, Solid } from '../core/map'
+import type { Team } from '../core/config'
+import type { ArenaMap, BoxSolid, Look, RampSolid, Solid, ThroneSpot } from '../core/map'
 import type { PaintField } from '../core/paint'
 import { createRng } from '../core/rng'
 import type { SurfaceSet } from '../core/surfaces'
@@ -32,12 +33,13 @@ import {
   ARENA_VERTEX_MAIN,
   ARENA_VERTEX_PARS,
 } from './arenaShader'
-import { HEX, INK, TEAM_HEX } from './palette'
+import { HEX, INK, LOOK_HEX, TEAM_HEX, THRONE_FREE } from './palette'
 import { TOON_RAMP } from './toon'
 
-const LOOK_INDEX: Readonly<Record<Look, number>> = { cloth: 0, wafer: 1, choco: 2, sugar: 3, board: 4, cookie: 5 }
-const BASE = [HEX.cream, HEX.wafer, HEX.choco, HEX.sugar, HEX.board, HEX.cookie]
-const LINE = [HEX.check, HEX.waferLine, HEX.chocoLine, HEX.sugarLine, HEX.boardLine, HEX.chip]
+/** Порядок тот же, что в шейдере. */
+const LOOKS: readonly Look[] = ['cloth', 'wafer', 'choco', 'sugar', 'board', 'cookie', 'cream', 'sponge', 'frost', 'cheese', 'glass']
+const BASE = LOOKS.map((l) => LOOK_HEX[l])
+const LINE = [HEX.check, HEX.waferLine, HEX.chocoLine, HEX.sugarLine, HEX.boardLine, HEX.chip, HEX.cream2Line, HEX.jam, HEX.frostLine, HEX.cheeseHole, HEX.glassLine]
 
 /** Шум 256×256 в четырёх независимых каналах, повторяется без швов. */
 const noiseTexture = (): DataTexture => {
@@ -93,7 +95,7 @@ class QuadBuffer {
       this.local.push(dot(r, u), dot(r, v), w, h)
       this.axisU.push(u.x, u.y, u.z)
       this.axisV.push(v.x, v.y, v.z)
-      this.look.push(LOOK_INDEX[q.look])
+      this.look.push(LOOKS.indexOf(q.look))
     }
   }
 
@@ -177,6 +179,8 @@ export class ArenaMesh {
   private readonly paintTex: DataTexture
   private readonly pixels: Uint8Array<ArrayBuffer>
   private readonly sunView = { value: new Vector3(0, 1, 0) }
+  private readonly throne = { value: new Vector3(0, 0, 0) }
+  private readonly throneColor = { value: new Color(THRONE_FREE) }
   private source: PaintField | null = null
   private readonly set: SurfaceSet
 
@@ -217,6 +221,8 @@ export class ArenaMesh {
         uBase: { value: BASE.map((h) => new Color(h)) },
         uLine: { value: LINE.map((h) => new Color(h)) },
         uSunView: this.sunView,
+        uThrone: this.throne,
+        uThroneColor: this.throneColor,
       })
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${ARENA_VERTEX_PARS}`)
@@ -249,6 +255,12 @@ export class ArenaMesh {
 
   setSun(viewDir: Vector3): void {
     this.sunView.value.copy(viewDir)
+  }
+
+  /** Рамка трона на полу. null — в этом режиме трона нет. */
+  setThrone(spot: ThroneSpot | null, holder: Team | 0): void {
+    this.throne.value.set(spot?.halfX ?? 0, spot?.halfZ ?? 0, spot ? 1 : 0)
+    this.throneColor.value.set(holder === 0 ? THRONE_FREE : TEAM_HEX[holder])
   }
 }
 

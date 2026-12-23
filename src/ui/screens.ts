@@ -1,13 +1,16 @@
 import type { ActorView } from '../app/frame'
-import type { Difficulty } from '../core/bot'
 import type { Team } from '../core/config'
 import { TEAMS } from '../core/config'
-import type { Coverage } from '../core/paint'
+import { MODE_IDS } from '../core/mode'
+import type { MatchScore } from '../core/mode'
 import type { MatchResult } from '../core/world'
 import { NAME_LIMIT } from '../net/names'
 import { TEAM_HEX, TEAM_NAME } from '../render/palette'
-import { h, percent } from './dom'
+import { h } from './dom'
 import { logo } from './logo'
+import { MODE_NAME, modeRule, scoreText, verdict } from './names'
+import type { MatchChoice } from './picker'
+import { matchPicker, matchSummary } from './picker'
 import type { Settings } from './settings'
 
 type Act = () => void
@@ -15,31 +18,7 @@ type Act = () => void
 const button = (text: string, act: Act, kind = ''): HTMLButtonElement =>
   h('button', { class: `btn ${kind}`, text, type: 'button', on: { click: act } })
 
-const segment = <T extends string | number>(
-  options: readonly (readonly [T, string])[],
-  value: T,
-  label: string,
-  change: (v: T) => void,
-  disabled = false,
-): HTMLElement => {
-  const box = h('div', { class: 'seg', attrs: { role: 'group', 'aria-label': label } })
-  const mark = (v: T) => [...box.children].forEach((b, i) => b.setAttribute('aria-pressed', String(options[i]![0] === v)))
-  for (const [v, text] of options) {
-    box.append(h('button', { text, type: 'button', disabled, on: { click: () => (mark(v), change(v)) } }))
-  }
-  mark(value)
-  return box
-}
-
-const SIZES = [[1, '1 на 1'], [2, '2 на 2'], [3, '3 на 3']] as const
-const LEVELS: readonly (readonly [Difficulty, string])[] = [['easy', 'Сонные'], ['normal', 'Бодрые'], ['hard', 'Злые']]
-
 export type Change = (patch: Partial<Settings>) => void
-
-const matchFields = (s: Settings, change: Change): readonly HTMLElement[] => [
-  h('div', { class: 'field' }, ['Размер команд', segment(SIZES, s.teamSize as 1 | 2 | 3, 'Размер команд', (teamSize) => change({ teamSize }))]),
-  h('div', { class: 'field' }, ['Боты', segment(LEVELS, s.difficulty, 'Сложность ботов', (difficulty) => change({ difficulty }))]),
-]
 
 const nameField = (s: Settings, change: Change): HTMLElement =>
   h('label', { class: 'field' }, [
@@ -62,7 +41,7 @@ export interface MenuActions {
 export const mainMenu = (s: Settings, a: MenuActions): HTMLElement =>
   h('main', { class: 'screen menu' }, [
     logo(),
-    h('p', { class: 'lead', text: 'Желейный шутер на кухонном столе. Закрасьте больше пола, чем соперники, за три минуты.' }),
+    h('p', { class: 'lead', text: 'Желейный шутер на кухне. Три карты, три режима и очень много краски.' }),
     h('div', { class: 'column' }, [
       nameField(s, a.change),
       button('Играть с ботами', a.solo, 'main'),
@@ -74,11 +53,10 @@ export const mainMenu = (s: Settings, a: MenuActions): HTMLElement =>
 
 export const soloScreen = (s: Settings, change: Change, start: Act, back: Act): HTMLElement =>
   h('main', { class: 'screen menu' }, [
-    logo(),
-    h('div', { class: 'column' }, [
-      ...matchFields(s, change),
-      button('В бой', start, 'main'),
-      button('Назад', back, 'small'),
+    h('div', { class: 'column wide' }, [
+      h('h1', { text: 'Матч с ботами' }),
+      matchPicker(s, change),
+      h('div', { class: 'row' }, [button('В бой', start, 'main'), button('Назад', back)]),
     ]),
   ])
 
@@ -124,9 +102,9 @@ const KEYS: readonly (readonly [string, string])[] = [
 
 export const helpScreen = (back: Act): HTMLElement =>
   panel('Как играть', [
-    h('p', { text: 'Побеждает команда, которая за три минуты закрасит больше пола. Стены в счёт не идут, но по своим закрашенным стенам можно ползать.' }),
+    h('dl', { class: 'modes' }, MODE_IDS.flatMap((id) => [h('dt', { text: MODE_NAME[id] }), h('dd', { text: modeRule(id) })])),
     h('dl', { class: 'keys' }, KEYS.flatMap(([k, v]) => [h('dt', {}, [h('kbd', { text: k })]), h('dd', { text: v })])),
-    h('p', { text: 'В слизи вы быстрее, пули не попадают, а патроны и здоровье пополняются. Стрелять нельзя, и на выходе вас 0,3 секунды могут подловить. На чужой краске вы вязнете.' }),
+    h('p', { text: 'В слизи вы быстрее, пули не попадают, а патроны и здоровье пополняются, можно даже ползти по своим закрашенным стенам. Стрелять нельзя, и на выходе вас 0,3 секунды могут подловить. На чужой краске вы вязнете.' }),
     button('Понятно', back, 'main'),
   ])
 
@@ -166,10 +144,8 @@ export interface LobbyPlayer {
   readonly team: Team
 }
 
-export interface LobbyView {
+export interface LobbyView extends MatchChoice {
   readonly players: readonly LobbyPlayer[]
-  readonly teamSize: number
-  readonly difficulty: Difficulty
   readonly selfId: number
   readonly hostId: number
   readonly code: string
@@ -207,12 +183,12 @@ const copyRow = (link: string): HTMLElement => {
   return h('div', { class: 'link' }, [input, copy])
 }
 
-export const lobbyScreen = (v: LobbyView, a: LobbyActions): HTMLElement =>
-  panel('Комната', [
+export const lobbyScreen = (v: LobbyView, a: LobbyActions): HTMLElement => {
+  const el = panel('Комната', [
     h('p', {}, ['Отправьте друзьям ссылку или код ', h('span', { class: 'code', text: v.code }), '. Войти можно и посреди матча.']),
     copyRow(v.link),
     h('div', { class: 'teams' }, TEAMS.map((t) => teamColumn(v, t))),
-    ...(v.isHost ? matchFields({ teamSize: v.teamSize, difficulty: v.difficulty } as Settings, a.change) : []),
+    v.isHost ? matchPicker(v, a.change) : matchSummary(v),
     v.isHost ? null : h('p', { text: 'Ждём, когда создатель комнаты начнёт матч.', attrs: { role: 'status' } }),
     h('div', { class: 'row' }, [
       v.isHost ? button('Начать матч', a.start, 'main') : null,
@@ -220,20 +196,27 @@ export const lobbyScreen = (v: LobbyView, a: LobbyActions): HTMLElement =>
       button('Выйти', a.leave),
     ].filter((b): b is HTMLButtonElement => b !== null)),
   ], true)
+  // По этой метке экран узнаёт сам себя при перерисовке и не сбрасывает фокус и прокрутку.
+  el.dataset['screen'] = 'lobby'
+  return el
+}
 
-const duelBar = (c: Coverage): HTMLElement => {
-  const lime = h('div', { class: 'lime' }, [h('span', { text: percent(c.lime) })])
-  const berry = h('div', { class: 'berry' }, [h('span', { text: percent(c.berry) })])
+const duelBar = (s: MatchScore): HTMLElement => {
+  const lime = h('div', { class: 'lime' }, [h('span', { text: scoreText(s.mode, s.lime) })])
+  const berry = h('div', { class: 'berry' }, [h('span', { text: scoreText(s.mode, s.berry) })])
+  // Без цели полоса — весь пол, с целью каждой команде достаётся половина.
+  const full = s.goal > 0 ? 50 / s.goal : 100
   // Полоса растёт после появления экрана: интрига до последней секунды.
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    lime.style.width = `${Math.max(14, c.lime * 100)}%`
-    berry.style.width = `${Math.max(14, c.berry * 100)}%`
+    lime.style.width = `${Math.max(14, s.lime * full)}%`
+    berry.style.width = `${Math.max(14, s.berry * full)}%`
   }))
   return h('div', { class: 'duel' }, [lime, berry])
 }
 
-const scoreTable = (actors: readonly ActorView[], cells: number): HTMLElement => {
-  const rows = [...actors].sort((a, b) => b.stats.painted - a.stats.painted)
+const scoreTable = (actors: readonly ActorView[], cells: number, byKills: boolean): HTMLElement => {
+  const best = (a: ActorView) => (byKills ? a.stats.kills * 1e9 : 0) + a.stats.painted
+  const rows = [...actors].sort((a, b) => best(b) - best(a))
   return h('table', {}, [
     h('thead', {}, [h('tr', {}, ['Желейка', 'Закрашено', 'Выбил', 'Лопнул'].map((t) => h('th', { text: t })))]),
     h('tbody', {}, rows.map((a) =>
@@ -256,12 +239,11 @@ export interface ResultActions {
 
 export const resultScreen = (r: MatchResult, team: Team, actors: readonly ActorView[], cellArea: number, a: ResultActions): HTMLElement => {
   const title = r.winner === 0 ? 'Ничья!' : r.winner === team ? 'Победа!' : 'Поражение'
-  const line = r.winner === 0 ? 'Команды закрасили поровну.' : `Команда «${TEAM_NAME[r.winner]}» закрасила больше пола.`
   const box = panel('', [
     h('div', { class: 'result', text: title }),
-    h('p', { text: line }),
-    duelBar(r.coverage),
-    scoreTable(actors, cellArea),
+    h('p', { text: verdict(r.score, r.winner) }),
+    duelBar(r.score),
+    scoreTable(actors, cellArea, r.score.mode === 'brawl'),
     a.again ? null : h('p', { class: 'hint', text: 'Создатель комнаты может начать новый матч.' }),
     h('div', { class: 'row' }, [
       ...(a.again ? [button('Ещё матч', a.again, 'main')] : []),

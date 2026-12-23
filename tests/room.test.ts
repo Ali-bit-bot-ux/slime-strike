@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PlayerInput } from '../src/core/actor'
 import { BERRY, LIME } from '../src/core/config'
 import type { GameEvent } from '../src/core/events'
+import { leaderOf } from '../src/core/mode'
 import { makeStamp } from '../src/core/paint'
 import { vec } from '../src/core/vec'
 import type { ClientLobby, EndReason } from '../src/net/clientRoom'
 import { ClientRoom } from '../src/net/clientRoom'
 import type { ClientSession } from '../src/net/clientSession'
 import { HostRoom } from '../src/net/hostRoom'
+import type { LobbyRules } from '../src/net/protocol'
 import { encodeClient } from '../src/net/protocol'
 import type { HostTransport, Link } from '../src/net/transport'
 import { memoryPair } from '../src/net/transport'
@@ -22,8 +24,9 @@ class Bench {
   readonly host: HostRoom
   readonly guests: Guest[] = []
 
-  constructor(teamSize = 2) {
-    this.host = new HostRoom(this.transport, 'Создатель', { teamSize, difficulty: 'easy' }, () => this.time * 1000)
+  constructor(teamSize = 2, rules: Partial<LobbyRules> = {}) {
+    const lobby: LobbyRules = { map: 'tray', mode: 'paint', teamSize, difficulty: 'easy', ...rules }
+    this.host = new HostRoom(this.transport, 'Создатель', lobby, () => this.time * 1000)
   }
 
   join(name = 'Гость'): Guest {
@@ -71,7 +74,7 @@ class Guest {
 }
 
 let bench: Bench
-const open = (size?: number) => (bench = new Bench(size))
+const open = (size?: number, rules?: Partial<LobbyRules>) => (bench = new Bench(size, rules))
 afterEach(() => bench.close())
 
 describe('лобби', () => {
@@ -83,6 +86,16 @@ describe('лобби', () => {
     expect(g.lobby!.members[1]!.team).toBe(LIME)
     b.host.swap(1)
     expect(g.lobby!.members[0]!.team).toBe(BERRY)
+  })
+
+  it('гость видит выбранные карту и режим и узнаёт об их смене', () => {
+    const b = open(2, { map: 'cake', mode: 'throne' })
+    const g = b.join()
+    expect(g.lobby).toMatchObject({ map: 'cake', mode: 'throne' })
+    b.host.configure({ map: 'fridge' })
+    expect(g.lobby).toMatchObject({ map: 'fridge', mode: 'throne', teamSize: 2, difficulty: 'easy' })
+    b.host.configure({ mode: 'brawl', difficulty: 'hard' })
+    expect(b.host.settings).toEqual({ map: 'fridge', mode: 'brawl', teamSize: 2, difficulty: 'hard' })
   })
 
   it('увеличивает команды под гостей, а седьмому отказывает', () => {
@@ -121,6 +134,56 @@ describe('матч по сети', () => {
     expect(g.session!.frame().coverage).toEqual(world.paint.coverage())
     expect(g.session!.frame().phaseLeft).toBeCloseTo(world.phaseLeft, 0)
     expect(world.actor(g.room.selfId)!.stats.painted).toBeGreaterThan(200)
+  })
+
+  it.each([['cake', 'throne'], ['fridge', 'brawl'], ['fridge', 'throne']] as const)('карта %s и режим %s одинаковы у всех', (map, mode) => {
+    const b = open(3, { map, mode, difficulty: 'hard' })
+    const g = b.join()
+    b.host.startMatch(7)
+    b.run(25, input({ fire: true, pitch: -0.4, yaw: -1.4, forward: 1 }), input({ fire: true, pitch: -0.4, yaw: 1.4, forward: 1 }))
+    const world = b.host.session!.world
+    const seen = g.session!.frame()
+    expect(seen.map.id).toBe(map)
+    expect(seen.paint.hash()).toBe(world.paint.hash())
+    const real = world.score()
+    expect(seen.score).toMatchObject({ mode, goal: real.goal, holder: real.holder })
+    expect(Math.abs(seen.score.lime - real.lime)).toBeLessThan(0.2)
+    expect(Math.abs(seen.score.berry - real.berry)).toBeLessThan(0.2)
+    expect(g.ended).toBeNull()
+  })
+
+  it('досрочную победу гость видит с тем же счётом', () => {
+    const b = open(1, { mode: 'throne' })
+    const g = b.join()
+    const s = b.host.startMatch(5)
+    b.run(3.2)
+    for (let x = -5; x <= 5; x++) for (let z = -4; z <= 4; z++) for (const y of [0, 3]) s.world.paint.stamp(makeStamp(vec(x, y, z), 1.6, 1, BERRY))
+    b.run(s.world.goal + 1)
+    expect(s.world.phase).toBe('ended')
+    expect(g.session!.frame().phase).toBe('ended')
+    expect(g.session!.frame().score).toEqual(s.world.score())
+    expect(g.seen).toContainEqual({ k: 'phase', phase: 'ended' })
+  })
+
+  it.each([[59.967, 60], [30.04, 30.01]])('при счёте %f : %f победитель у гостя тот же', (lime, berry) => {
+    const b = open(1, { mode: 'throne' })
+    const g = b.join()
+    const s = b.host.startMatch(5)
+    b.run(3.2)
+    ;(s.world as unknown as { points: readonly [number, number] }).points = [lime, berry]
+    b.run(0.2)
+    expect(g.session!.frame().score).toEqual(s.world.score())
+    expect(leaderOf(g.session!.frame().score)).toBe(lime > berry ? LIME : BERRY)
+  })
+
+  it('опоздавший попадает на ту же карту', () => {
+    const b = open(2, { map: 'cake', mode: 'brawl' })
+    b.host.startMatch(8)
+    b.run(6)
+    b.host.configure({ map: 'tray' })
+    const g = b.join('Опоздун')
+    expect(g.session!.frame().map.id).toBe('cake')
+    expect(g.session!.frame().score.mode).toBe('brawl')
   })
 
   it('создатель видит движение гостя, а гость — движение создателя', () => {

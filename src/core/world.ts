@@ -2,11 +2,13 @@ import type { Actor, Control, PlayerInput, ShotRequest } from './actor'
 import { createActor, placeActor, stepActor, tickVitals } from './actor'
 import type { Pose } from './combat'
 import type { Team } from './config'
-import { BERRY, LIME, MATCH, MAX_STEP, TEAMS } from './config'
+import { LIME, MATCH, MAX_STEP, TEAMS } from './config'
 import type { GameEvent, Phase } from './events'
 import { PoseHistory } from './history'
-import type { ArenaMap, SpawnPoint } from './map'
-import { createArena } from './map'
+import type { ArenaMap, MapId, SpawnPoint } from './map'
+import { createMap } from './maps'
+import type { MatchScore, ModeId } from './mode'
+import { MODES, goalFor, leaderOf } from './mode'
 import type { MoveEnv, MoveState } from './movement'
 import { isSubmerged } from './movement'
 import type { Coverage, Stamp } from './paint'
@@ -17,6 +19,7 @@ import type { Target } from './shots'
 import { resolveShot } from './shots'
 import type { SurfaceSet } from './surfaces'
 import { buildSurfaces } from './surfaces'
+import { ThroneMeter } from './throne'
 import type { Vec3 } from './vec'
 import { distanceXZ, vec } from './vec'
 import type { WeaponId } from './weapons'
@@ -27,7 +30,22 @@ const MAX_REWIND = 0.45
 
 export interface MatchResult {
   readonly winner: Team | 0
+  readonly score: MatchScore
   readonly coverage: Coverage
+}
+
+/** Правила матча. Чего нет, берётся из режима. */
+export interface WorldOptions {
+  readonly map: MapId
+  readonly mode: ModeId
+  readonly duration: number | undefined
+  readonly goal: number
+}
+
+/** Где и когда игрок последний раз стрелял: это слышат все. */
+export interface Noise {
+  readonly pos: Vec3
+  readonly time: number
 }
 
 export type InputSource = (a: Actor, dt: number) => PlayerInput
@@ -37,14 +55,15 @@ export interface Arena {
   readonly surfaces: SurfaceSet
 }
 
-let sharedArena: Arena | null = null
-/** Карта одна на всю игру, поэтому собираем её один раз. */
-export const getArena = (): Arena => {
-  if (!sharedArena) {
-    const map = createArena()
-    sharedArena = { map, surfaces: buildSurfaces(map) }
-  }
-  return sharedArena
+const arenas = new Map<MapId, Arena>()
+/** Карты не меняются, поэтому каждую собираем один раз. */
+export const getArena = (id: MapId = 'tray'): Arena => {
+  const hit = arenas.get(id)
+  if (hit) return hit
+  const map = createMap(id)
+  const made: Arena = { map, surfaces: buildSurfaces(map) }
+  arenas.set(id, made)
+  return made
 }
 
 export const poseOf = (m: MoveState): Pose => ({ pos: m.pos, form: m.form, submerged: isSubmerged(m) })
@@ -56,6 +75,8 @@ export const poseOf = (m: MoveState): Pose => ({ pos: m.pos, form: m.form, subme
 export class World {
   readonly map: ArenaMap
   readonly paint: PaintField
+  readonly mode: ModeId
+  readonly goal: number
   time = 0
   phase: Phase = 'countdown'
   phaseLeft: number = MATCH.countdown
@@ -64,13 +85,21 @@ export class World {
   private events: GameEvent[] = []
   private readonly rng: Rng
   private readonly duration: number
+  private readonly throne: ThroneMeter | null
+  private readonly noises = new Map<number, Noise>()
+  /** Очки «Лайма» и «Черники» в режимах, где решает не площадь. */
+  private points: readonly [number, number] = [0, 0]
+  private holder: Team | 0 = 0
 
-  constructor(seed = 1, duration: number = MATCH.duration) {
-    const arena = getArena()
+  constructor(seed = 1, options: Partial<WorldOptions> = {}) {
+    const arena = getArena(options.map)
     this.map = arena.map
     this.paint = new PaintField(arena.surfaces, arena.map)
     this.rng = createRng(seed)
-    this.duration = duration
+    this.mode = options.mode ?? 'paint'
+    this.goal = options.goal ?? goalFor(this.mode, MATCH.maxTeam)
+    this.duration = options.duration ?? MODES[this.mode].duration
+    this.throne = this.mode === 'throne' ? new ThroneMeter(this.paint, arena.map) : null
   }
 
   get actors(): readonly Actor[] {
@@ -95,6 +124,7 @@ export class World {
   removeActor(id: number): void {
     this.table.delete(id)
     this.histories.delete(id)
+    this.noises.delete(id)
   }
 
   start(): void {
@@ -113,15 +143,41 @@ export class World {
     this.time += dt
     this.tickPhase(dt)
     for (const id of this.table.keys()) this.tickActor(id, dt, inputOf)
+    if (this.throne) this.tickThrone(this.throne, dt)
   }
 
   private tickPhase(dt: number): void {
     if (this.phase === 'ended') return
     this.phaseLeft = Math.max(0, this.phaseLeft - dt)
     if (this.phaseLeft > 0) return
-    this.phase = this.phase === 'countdown' ? 'playing' : 'ended'
-    this.phaseLeft = this.phase === 'playing' ? this.duration : 0
-    this.emit({ k: 'phase', phase: this.phase })
+    if (this.phase === 'playing') return this.finish()
+    this.phase = 'playing'
+    this.phaseLeft = this.duration
+    this.emit({ k: 'phase', phase: 'playing' })
+  }
+
+  private finish(): void {
+    this.phase = 'ended'
+    this.phaseLeft = 0
+    this.emit({ k: 'phase', phase: 'ended' })
+  }
+
+  /** Хозяин трона получает очко в секунду. */
+  private tickThrone(throne: ThroneMeter, dt: number): void {
+    if (this.phase !== 'playing') return
+    this.holder = throne.holder(this.holder)
+    if (this.holder !== 0) this.gain(this.holder, dt)
+  }
+
+  /** Набрали цель — матч кончается сразу. После финала счёт не меняется. */
+  private gain(team: Team, n: number): void {
+    if (this.phase !== 'playing') return
+    const sum = this.points[team - 1]! + n
+    // Очки копятся долями секунды, поэтому цель засчитываем с крошечным допуском.
+    const done = this.goal > 0 && sum >= this.goal - 1e-6
+    const next = done ? this.goal : sum
+    this.points = team === LIME ? [next, this.points[1]] : [this.points[0], next]
+    if (done) this.finish()
   }
 
   private tickActor(id: number, dt: number, inputOf: InputSource): void {
@@ -199,6 +255,7 @@ export class World {
     const shooter = this.table.get(id)!
     const out = resolveShot(this.map, this.targetsFor(shooter, viewTime, rewind), id, shooter.team, req)
     this.emit({ k: 'shot', id, weapon: req.weapon, origin: req.origin, ends: out.ends })
+    this.noises.set(id, { pos: shooter.move.pos, time: this.time })
     this.applyStamps(out.stamps, id)
     for (const d of out.damage) this.hurt(id, d.id, d.amount, d.head, req.weapon)
   }
@@ -228,6 +285,11 @@ export class World {
     if (!killer) return
     this.table.set(by, { ...killer, stats: { ...killer.stats, kills: killer.stats.kills + 1 } })
     this.applyStamps(this.burstStamps(v.move.pos, killer.team), by)
+    if (this.mode === 'brawl') this.gain(killer.team, 1)
+  }
+
+  noiseOf(id: number): Noise | null {
+    return this.noises.get(id) ?? null
   }
 
   private burstStamps(pos: Vec3, team: Team): readonly Stamp[] {
@@ -265,10 +327,14 @@ export class World {
     return this.map.spawns.filter((s) => s.team === a.team).reduce((best, s) => (room(s) > room(best) + 0.01 ? s : best))
   }
 
+  score(): MatchScore {
+    const { lime, berry } = this.mode === 'paint' ? this.paint.coverage() : { lime: this.points[0], berry: this.points[1] }
+    return { mode: this.mode, lime, berry, goal: this.goal, holder: this.holder }
+  }
+
   result(): MatchResult {
-    const coverage = this.paint.coverage()
-    const winner = coverage.lime === coverage.berry ? 0 : coverage.lime > coverage.berry ? LIME : BERRY
-    return { winner, coverage }
+    const score = this.score()
+    return { winner: leaderOf(score), score, coverage: this.paint.coverage() }
   }
 
   teamCount(team: Team, control?: Control): number {

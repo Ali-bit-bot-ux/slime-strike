@@ -15,7 +15,7 @@ const advance = (w: World, seconds: number, src = () => input()): readonly GameE
 }
 
 const duel = (duration?: number) => {
-  const w = new World(1, duration)
+  const w = new World(1, { duration })
   w.addActor(1, 'А', LIME, 'local')
   w.addActor(2, 'Б', BERRY, 'remote')
   w.start()
@@ -36,7 +36,7 @@ const faceOff = (w: World) => {
 
 describe('матч', () => {
   it('отсчёт, игра и финал идут по порядку', () => {
-    const w = new World(1, 2)
+    const w = new World(1, { duration: 2 })
     w.addActor(1, 'А', LIME, 'local')
     w.start()
     expect(w.phase).toBe('countdown')
@@ -51,7 +51,7 @@ describe('матч', () => {
   })
 
   it('побеждает закрасивший больше пола, поровну — ничья', () => {
-    const w = new World(1, 60)
+    const w = new World(1, { duration: 60 })
     w.addActor(1, 'А', LIME, 'local')
     w.start()
     advance(w, 6, () => input({ fire: true, pitch: -0.4, yaw: -1.5, forward: 1 }))

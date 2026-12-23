@@ -1,5 +1,7 @@
 import type { ActorView, Frame } from '../app/frame'
 import type { GameEvent } from '../core/events'
+import type { Team } from '../core/config'
+import { leaderOf } from '../core/mode'
 import type { Vec3 } from '../core/vec'
 import { clamp, distance } from '../core/vec'
 import type { WeaponId } from '../core/weapons'
@@ -21,6 +23,7 @@ export class SoundDirector {
   private tune = 0.35
   private weapon: WeaponId = 0
   private lastTick = -1
+  private holder: Team | 0 = 0
   private walked = 0
   private bubbleLeft = 0
 
@@ -63,6 +66,7 @@ export class SoundDirector {
     this.music?.set(f.phase === 'ended' ? 'menu' : f.phase === 'playing' && f.phaseLeft < FINAL_SECONDS ? 'final' : 'match')
     for (const e of events) this.play(s, e, f)
     this.clock(s, f)
+    this.throne(s, f)
     this.body(s, f, dt)
   }
 
@@ -110,8 +114,19 @@ export class SoundDirector {
   }
 
   private finale(s: Synth, f: Frame): void {
-    const { lime, berry } = f.coverage
-    sounds.finale(s, f.self.team === 1 ? lime >= berry : berry >= lime)
+    const leader = leaderOf(f.score)
+    sounds.finale(s, leader === 0 || leader === f.self.team)
+  }
+
+  /** Трон сменил хозяина. */
+  private throne(s: Synth, f: Frame): void {
+    const { holder } = f.score
+    if (holder === this.holder) return
+    const before = this.holder
+    this.holder = holder
+    if (f.phase !== 'playing') return
+    if (holder !== 0) sounds.throne(s, holder === f.self.team)
+    else if (before === f.self.team) sounds.throneLost(s)
   }
 
   /** Отсчёт перед стартом и последние десять секунд. */

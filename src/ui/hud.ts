@@ -1,10 +1,12 @@
 import type { Frame, SelfView } from '../app/frame'
-import { MATCH, PLAYER } from '../core/config'
+import { PLAYER } from '../core/config'
 import type { GameEvent } from '../core/events'
+import { MODES } from '../core/mode'
 import { wrapAngle } from '../core/vec'
 import { WEAPONS, currentSpread } from '../core/weapons'
 import { TEAM_HEX, TEAM_LIGHT, TEAM_NAME } from '../render/palette'
-import { clock, h, percent, setText, setVar } from './dom'
+import { clock, h, setText, setVar } from './dom'
+import { goalText, modeTask, scoreText } from './names'
 
 const FEED_LIFE = 5
 const FOV_SCALE = 0.5 / Math.tan((72 * Math.PI) / 360)
@@ -25,6 +27,7 @@ export class Hud {
   private readonly limePct = h('span', { class: 'pct lime' })
   private readonly berryPct = h('span', { class: 'pct berry' })
   private readonly timer = h('div', { class: 'timer' })
+  private readonly goal = h('div', { class: 'goal' })
   private readonly cross = h('div', { class: 'cross' }, ['t', 'r', 'b', 'l'].map((c) => h('i', { class: c })).concat(h('i', { class: 'dot' })))
   private readonly marker = h('div', { class: 'marker' }, [h('i'), h('i'), h('i'), h('i')])
   private readonly hp = h('b')
@@ -50,7 +53,7 @@ export class Hud {
   constructor(root: HTMLElement) {
     this.root = root
     const tube = h('div', { class: 'tube' }, [this.lime, this.berry])
-    const top = h('div', { class: 'top' }, [this.limePct, h('div', { class: 'tube-wrap' }, [tube, this.timer]), this.berryPct])
+    const top = h('div', { class: 'top' }, [this.limePct, h('div', { class: 'tube-wrap' }, [tube, this.timer, this.goal]), this.berryPct])
     const bottom = h('div', { class: 'bottom' }, [this.hpBox, h('div', { class: 'slots' }, this.slots), this.ammo])
     root.append(this.goo, this.swim, this.arrow, top, this.cross, this.marker, this.feed, this.big, this.tip, bottom)
   }
@@ -120,13 +123,26 @@ export class Hud {
   }
 
   private updateScore(f: Frame): void {
-    setVar(this.lime, '--k', f.coverage.lime.toFixed(4))
-    setVar(this.berry, '--k', f.coverage.berry.toFixed(4))
-    setText(this.limePct, percent(f.coverage.lime))
-    setText(this.berryPct, percent(f.coverage.berry))
-    setText(this.timer, clock(f.phase === 'countdown' ? MATCH.duration : f.phaseLeft))
+    const { score } = f
+    // Без цели полоса — весь пол. С целью каждая команда заполняет свою половину.
+    const full = score.goal > 0 ? 0.5 / score.goal : 1
+    setVar(this.lime, '--k', (score.lime * full).toFixed(4))
+    setVar(this.berry, '--k', (score.berry * full).toFixed(4))
+    setText(this.limePct, scoreText(score.mode, score.lime))
+    setText(this.berryPct, scoreText(score.mode, score.berry))
+    setText(this.timer, clock(f.phase === 'countdown' ? MODES[score.mode].duration : f.phaseLeft))
+    this.updateGoal(f)
     this.timer.classList.toggle('hot', f.phase === 'playing' && f.phaseLeft <= 20)
     setVar(this.root, '--team', TEAM_HEX[f.self.team])
+  }
+
+  /** Чей трон или сколько нужно выбить. Смена хозяина подпрыгивает, чтобы её заметили. */
+  private updateGoal(f: Frame): void {
+    const text = goalText(f.score, f.self.team)
+    setVar(this.goal, '--c', f.score.holder === 0 ? 'var(--milk)' : TEAM_LIGHT[f.score.holder])
+    if (this.goal.textContent === text) return
+    setText(this.goal, text)
+    if (f.phase === 'playing') this.goal.animate([{ scale: '1.35' }, { scale: '1' }], { duration: 260, easing: 'ease-out' })
   }
 
   private updateSelf(s: SelfView): void {
@@ -173,13 +189,13 @@ export class Hud {
 
   private tipFor(f: Frame): string {
     const s = f.self
-    if (f.phase === 'countdown') return `Вы за команду «${TEAM_NAME[s.team]}». Закрасьте больше пола, чем соперники`
+    if (f.phase === 'countdown') return `Вы за команду «${TEAM_NAME[s.team]}». ${modeTask(f.score)}`
     if (!s.alive || f.phase !== 'playing') return ''
     if (s.move.form === 'slime') return ''
     const w = s.weapon
     if (w.mag[w.current] < 1 && w.reserve[w.current] < 1) return 'Краска кончилась: зажмите Shift на своей краске'
     if (s.move.footing === 'enemy') return 'Липко! Перекрасьте пол под собой'
-    if (f.phaseLeft > MATCH.duration - 14) return 'Shift на своей краске: нырнуть слизью'
+    if (f.phaseLeft > MODES[f.score.mode].duration - 14) return 'Shift на своей краске: нырнуть слизью'
     return ''
   }
 

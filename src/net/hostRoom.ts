@@ -1,14 +1,13 @@
 import type { HumanSlot } from '../app/hostSession'
 import { HOST_ID, HostSession } from '../app/hostSession'
 import type { Actor } from '../core/actor'
-import type { Difficulty } from '../core/bot'
 import type { Team } from '../core/config'
 import { BERRY, LIME, MATCH, TEAMS, enemyOf } from '../core/config'
 import type { GameEvent } from '../core/events'
 import { isSubmerged } from '../core/movement'
 import { bytesToText } from './base64'
 import { PlayerGuard } from './guard'
-import type { ActorSnap, ClientMessage, HostMessage, LobbyMember, RosterEntry, Snapshot } from './protocol'
+import type { ActorSnap, ClientMessage, HostMessage, LobbyMember, LobbyRules, MatchRules, RosterEntry, Snapshot } from './protocol'
 import { MAX_EVENTS, MAX_STAMPS, PAINT_CHUNK, PROTOCOL, decodeClient, encodeHost } from './protocol'
 import type { HostTransport, Link } from './transport'
 
@@ -42,11 +41,6 @@ interface Guest {
   readonly asked: Partial<Record<keyof typeof PAUSES, number>>
 }
 
-export interface RoomOptions {
-  readonly teamSize: number
-  readonly difficulty: Difficulty
-}
-
 /** Комната на стороне создателя: лобби, приём гостей и рассылка матча. */
 export class HostRoom {
   session: HostSession | null = null
@@ -55,7 +49,7 @@ export class HostRoom {
   private readonly guests = new Set<Guest>()
   private readonly transport: HostTransport
   private self: LobbyMember
-  private options: RoomOptions
+  private options: LobbyRules
   private nextId = HOST_ID + 1
   private snapLeft = 0
   private checkLeft = CHECK_EVERY
@@ -63,7 +57,7 @@ export class HostRoom {
   private readonly now: () => number
   private readonly sweeper: ReturnType<typeof setInterval>
 
-  constructor(transport: HostTransport, name: string, options: RoomOptions, now: () => number = () => performance.now()) {
+  constructor(transport: HostTransport, name: string, options: LobbyRules, now: () => number = () => performance.now()) {
     this.now = now
     this.transport = transport
     this.self = { id: HOST_ID, name, team: LIME }
@@ -76,7 +70,7 @@ export class HostRoom {
     return this.transport.code
   }
 
-  get settings(): RoomOptions {
+  get settings(): LobbyRules {
     return this.options
   }
 
@@ -88,10 +82,10 @@ export class HostRoom {
   // ---------- Лобби ----------
 
   /** Меняет настройки. Размер нельзя сделать меньше, чем уже собралось людей. */
-  configure(patch: Partial<RoomOptions>): void {
+  configure(patch: Partial<LobbyRules>): void {
     const need = Math.ceil(this.members.length / 2)
     const teamSize = Math.min(MATCH.maxTeam, Math.max(need, patch.teamSize ?? this.options.teamSize))
-    this.options = { teamSize, difficulty: patch.difficulty ?? this.options.difficulty }
+    this.options = { ...this.options, ...patch, teamSize }
     this.rebalance()
     this.publishLobby()
   }
@@ -276,7 +270,7 @@ export class HostRoom {
     g.guard = null
     g.epoch = -1
     g.deaths = -1
-    this.send(g, { t: 'start', snap: this.snapshot(), roster: this.roster() })
+    this.send(g, { t: 'start', rules: this.rules(), snap: this.snapshot(), roster: this.roster() })
     this.sendPaint(g)
   }
 
@@ -346,7 +340,13 @@ export class HostRoom {
 
   private snapshot(): Snapshot {
     const w = this.session!.world
-    return { time: w.time, phase: w.phase, phaseLeft: w.phaseLeft, actors: w.actors.map(snapOf) }
+    const { lime, berry, holder } = w.score()
+    return { time: w.time, phase: w.phase, phaseLeft: w.phaseLeft, points: { lime, berry, holder }, actors: w.actors.map(snapOf) }
+  }
+
+  private rules(): MatchRules {
+    const w = this.session!.world
+    return { map: w.map.id, mode: w.mode, goal: w.goal }
   }
 
   private roster(): readonly RosterEntry[] {

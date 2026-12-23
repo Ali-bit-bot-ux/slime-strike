@@ -1,6 +1,8 @@
 import type { Actor, Stats } from '../core/actor'
 import type { Team } from '../core/config'
 import type { Phase } from '../core/events'
+import type { ArenaMap } from '../core/map'
+import type { MatchScore } from '../core/mode'
 import type { MoveState } from '../core/movement'
 import { isSubmerged } from '../core/movement'
 import type { Coverage, PaintField } from '../core/paint'
@@ -45,6 +47,8 @@ export interface SelfView {
 export interface Frame {
   readonly phase: Phase
   readonly phaseLeft: number
+  readonly map: ArenaMap
+  readonly score: MatchScore
   readonly coverage: Coverage
   readonly actors: readonly ActorView[]
   readonly self: SelfView

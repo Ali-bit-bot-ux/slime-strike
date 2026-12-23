@@ -67,9 +67,9 @@ export class RoomFlow {
     openRoom().then(
       (transport) => {
         if (id !== this.attempt) return transport.close()
-        const { name, teamSize, difficulty } = this.stage.settings
+        const { name, map, mode, teamSize, difficulty } = this.stage.settings
         this.code = transport.code
-        this.host = new HostRoom(transport, name, { teamSize, difficulty })
+        this.host = new HostRoom(transport, name, { map, mode, teamSize, difficulty })
         this.host.onChange = () => this.refreshLobby()
         this.showLobby()
       },
@@ -154,6 +154,8 @@ export class RoomFlow {
       lobbyScreen(
         {
           players: lobby.members,
+          map: lobby.map,
+          mode: lobby.mode,
           teamSize: lobby.teamSize,
           difficulty: lobby.difficulty,
           selfId: host ? HOST_ID : (this.client?.selfId ?? -1),
@@ -171,7 +173,7 @@ export class RoomFlow {
           swap: () => (host ? host.swap(HOST_ID) : this.client?.swap()),
           change: (p) => {
             this.stage.change(p)
-            host?.configure({ ...(p.teamSize ? { teamSize: p.teamSize } : {}), ...(p.difficulty ? { difficulty: p.difficulty } : {}) })
+            host?.configure(p)
           },
         },
       ),

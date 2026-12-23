@@ -1,5 +1,6 @@
 import { Color } from 'three'
 import type { Team } from '../core/config'
+import type { Look } from '../core/map'
 
 /**
  * Мир тёплый (скатерть, вафли, шоколад), команды — лайм и черника.
@@ -24,6 +25,16 @@ export const HEX = {
   boardLine: '#b97a45',
   cookie: '#ecc389',
   chip: '#5d3428',
+  cream2: '#ffd3d8',
+  cream2Line: '#ffb0bd',
+  sponge: '#f0c178',
+  jam: '#d8344a',
+  frost: '#dbe9ef',
+  frostLine: '#aecbd8',
+  cheese: '#ffc145',
+  cheeseHole: '#dd9022',
+  glass: '#b9dde6',
+  glassLine: '#7db4c4',
   coral: '#ff6b4a',
   rose: '#ff8fa3',
   tomato: '#e8402f',
@@ -32,5 +43,23 @@ export const HEX = {
   table: '#c97b4a',
   tableDark: '#a95f36',
 } as const
+
+/** Основной цвет каждого материала: для шейдера арены и плана карты в меню. */
+export const LOOK_HEX: Readonly<Record<Look, string>> = {
+  cloth: HEX.cream,
+  wafer: HEX.wafer,
+  choco: HEX.choco,
+  sugar: HEX.sugar,
+  board: HEX.board,
+  cookie: HEX.cookie,
+  cream: HEX.cream2,
+  sponge: HEX.sponge,
+  frost: HEX.frost,
+  cheese: HEX.cheese,
+  glass: HEX.glass,
+}
+
+/** Трон, на котором никто не сидит. */
+export const THRONE_FREE = HEX.coral
 
 export const color = (hex: string): Color => new Color(hex)

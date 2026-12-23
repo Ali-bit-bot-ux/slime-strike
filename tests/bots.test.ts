@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { Difficulty } from '../src/core/bot'
 import { BERRY, LIME } from '../src/core/config'
-import { buildNav, findPath, nearestNode } from '../src/core/nav'
+import { findPath, getNav, nearestNode } from '../src/core/nav'
 import { BotSquad } from '../src/core/squad'
 import { vec } from '../src/core/vec'
 import { World, getArena } from '../src/core/world'
 
-const nav = buildNav(getArena().map)
+const nav = getNav(getArena().map)
 
 const play = (teamSize: number, seconds: number, seed: number, level: Difficulty = 'normal') => {
   const w = new World(seed)

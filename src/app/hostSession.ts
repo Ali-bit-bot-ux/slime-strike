@@ -2,6 +2,9 @@ import type { Actor, PlayerInput } from '../core/actor'
 import type { Difficulty } from '../core/bot'
 import type { Team } from '../core/config'
 import type { GameEvent } from '../core/events'
+import type { MapId } from '../core/map'
+import type { ModeId } from '../core/mode'
+import { goalFor } from '../core/mode'
 import { BotSquad } from '../core/squad'
 import { REMOTE_VIEW_DELAY, World } from '../core/world'
 import type { ActorView, Frame } from './frame'
@@ -15,10 +18,13 @@ export interface HumanSlot {
 }
 
 export interface MatchSetup {
+  readonly map: MapId
+  readonly mode: ModeId
   readonly teamSize: number
   readonly difficulty: Difficulty
   readonly seed: number
   readonly duration?: number | undefined
+  readonly goal?: number | undefined
 }
 
 export const HOST_ID = 1
@@ -34,7 +40,8 @@ export class HostSession implements Session {
 
   /** self = null — показательный матч ботов для фона меню. */
   constructor(setup: MatchSetup, self: HumanSlot | null, guests: readonly HumanSlot[] = []) {
-    this.world = new World(setup.seed, setup.duration)
+    const { map, mode, duration } = setup
+    this.world = new World(setup.seed, { map, mode, duration, goal: setup.goal ?? goalFor(mode, setup.teamSize) })
     this.squad = new BotSquad(this.world, setup.difficulty, setup.seed)
     if (self) this.world.addActor(self.id, self.name, self.team, 'local')
     for (const g of guests) this.world.addActor(g.id, g.name, g.team, 'remote')
@@ -64,6 +71,8 @@ export class HostSession implements Session {
     return {
       phase: w.phase,
       phaseLeft: w.phaseLeft,
+      map: w.map,
+      score: w.score(),
       coverage: w.paint.coverage(),
       actors: w.actors.map((a) => this.view(a)),
       self: selfOfActor(w.actor(this.selfId) ?? w.actors[0]!),

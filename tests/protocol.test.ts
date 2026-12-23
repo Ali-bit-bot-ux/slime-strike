@@ -12,7 +12,7 @@ const report = {
 }
 const shot = { seq: 9, weapon: 2 as const, origin: { x: 1, y: 1.45, z: 2 }, dir: { x: 0, y: 0.6, z: -0.8 }, spread: 0.0123 }
 const snap = {
-  time: 12.5, phase: 'playing' as const, phaseLeft: 100,
+  time: 12.5, phase: 'playing' as const, phaseLeft: 100, points: { lime: 12.4, berry: 0, holder: 1 as const },
   actors: [{
     id: 1, pos: { x: 1, y: 2, z: 3 }, yaw: 1, pitch: 0.5, form: 'human' as const, climb: -1, weapon: 0 as const, alive: true, grounded: true,
     shielded: false, submerged: false, hp: 80, epoch: 3, respawnLeft: 0, kills: 2, deaths: 1, painted: 500,
@@ -49,8 +49,8 @@ describe('сообщения создателя', () => {
   it.each<HostMessage>([
     { t: 'welcome', id: 4 },
     { t: 'deny', why: 'full' },
-    { t: 'lobby', members: [{ id: 1, name: 'А', team: 1 }], teamSize: 2, difficulty: 'hard' },
-    { t: 'start', snap, roster: [{ id: 1, name: 'А', team: 2, bot: true }] },
+    { t: 'lobby', members: [{ id: 1, name: 'А', team: 1 }], map: 'cake', mode: 'throne', teamSize: 2, difficulty: 'hard' },
+    { t: 'start', rules: { map: 'fridge', mode: 'brawl', goal: 22 }, snap, roster: [{ id: 1, name: 'А', team: 2, bot: true }] },
     { t: 'roster', roster: [] },
     { t: 'paint', index: 0, count: 2, data: 'AAAA' },
     { t: 'check', hash: 0xffffffff },
@@ -61,10 +61,25 @@ describe('сообщения создателя', () => {
     expect(decodeHost(encodeHost(m))).toEqual(m)
   })
 
+  it('незнакомые карта, режим и хозяин трона не принимаются', () => {
+    const start = (rules: object) => JSON.stringify({ ...JSON.parse(encodeHost({ t: 'start', rules: { map: 'tray', mode: 'paint', goal: 0 }, snap, roster: [] })), rules })
+    expect(decodeHost(start({ map: 'cake', mode: 'brawl', goal: 10 }))).not.toBeNull()
+    for (const bad of [{}, { map: 'constructor', mode: 'paint', goal: 0 }, { map: 'tray', mode: 'zzz', goal: 0 }, { map: 'tray', mode: 'brawl', goal: -1 }, { map: 'tray', mode: 'brawl', goal: 1.5 }]) {
+      expect(decodeHost(start(bad))).toBeNull()
+    }
+    const lobby = { t: 'lobby', members: [], map: 'tray', mode: 'paint', teamSize: 1, difficulty: 'easy' }
+    expect(decodeHost(JSON.stringify(lobby))).not.toBeNull()
+    expect(decodeHost(JSON.stringify({ ...lobby, map: 'dust2' }))).toBeNull()
+    expect(decodeHost(JSON.stringify({ ...lobby, mode: undefined }))).toBeNull()
+    for (const points of [{ lime: 1, berry: 1, holder: 3 as 1 }, { lime: -1, berry: 0, holder: 0 as const }, { lime: NaN, berry: 0, holder: 0 as const }]) {
+      expect(decodeHost(encodeHost({ t: 'snap', snap: { ...snap, points } }))).toBeNull()
+    }
+  })
+
   it('испорченный игрок портит весь снимок', () => {
     const bad = { ...snap, actors: [{ ...snap.actors[0]!, hp: Infinity }] }
     expect(decodeHost(encodeHost({ t: 'snap', snap: bad }))).toBeNull()
-    expect(decodeHost('{"t":"lobby","members":[{"id":1,"name":"","team":1}],"teamSize":1,"difficulty":"easy"}')).toBeNull()
+    expect(decodeHost('{"t":"lobby","members":[{"id":1,"name":"","team":1}],"map":"tray","mode":"paint","teamSize":1,"difficulty":"easy"}')).toBeNull()
     expect(decodeHost('{"t":"paint","index":5,"count":2,"data":"AA"}')).toBeNull()
   })
 })
@@ -98,7 +113,7 @@ describe('события', () => {
 describe('случайная порча', () => {
   it('никакая строка не роняет разбор', () => {
     const rng = createRng(3)
-    const samples = [encodeClient({ t: 'state', report }), encodeClient({ t: 'shot', shot, viewTime: 1 }), encodeHost({ t: 'snap', snap }), encodeHost({ t: 'start', snap, roster: [] })]
+    const samples = [encodeClient({ t: 'state', report }), encodeClient({ t: 'shot', shot, viewTime: 1 }), encodeHost({ t: 'snap', snap }), encodeHost({ t: 'start', rules: { map: 'tray', mode: 'paint', goal: 0 }, snap, roster: [] })]
     for (let i = 0; i < 3000; i++) {
       const s = [...samples[i % samples.length]!]
       for (let k = 0; k < 3; k++) s[Math.floor(rng() * s.length)] = String.fromCharCode(32 + Math.floor(rng() * 90))

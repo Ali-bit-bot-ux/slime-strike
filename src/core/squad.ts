@@ -3,12 +3,10 @@ import type { Difficulty } from './bot'
 import { BotBrain, SKILLS } from './bot'
 import type { Team } from './config'
 import { TEAMS } from './config'
-import type { NavGraph } from './nav'
-import { buildNav } from './nav'
+import { getNav, throneSeats } from './nav'
 import { createRng } from './rng'
 import type { WeaponId } from './weapons'
 import type { World } from './world'
-import { getArena } from './world'
 
 const NAMES: readonly string[] = [
   'Желатиныч',
@@ -24,9 +22,6 @@ const NAMES: readonly string[] = [
   'Бланманже',
   'Повидло',
 ]
-
-let sharedNav: NavGraph | null = null
-const getNav = (): NavGraph => (sharedNav ??= buildNav(getArena().map))
 
 /** Далеко от номеров людей, чтобы бот не занял чужое место. */
 const BOT_ID_FROM = 500000
@@ -60,7 +55,9 @@ export class BotSquad {
     const name = NAMES.map((_, i) => NAMES[(i + shift + n) % NAMES.length]!).find((x) => !used.has(x)) ?? `Бот ${n + 1}`
     const inTeam = this.world.teamCount(team, 'bot')
     const weapon = ([0, 1, 2] as const)[(inTeam + this.seed) % 3] as WeaponId
-    this.brains.set(id, new BotBrain(getNav(), SKILLS[this.difficulty], weapon, createRng(this.seed * 31 + id)))
+    const nav = getNav(this.world.map)
+    const seats = throneSeats(nav, this.world.map)
+    this.brains.set(id, new BotBrain(nav, seats, SKILLS[this.difficulty], weapon, createRng(this.seed * 31 + id)))
     this.world.addActor(id, name, team, 'bot')
   }
 
