@@ -9,6 +9,8 @@ import { Hud } from '../ui/hud'
 import { helpScreen, mainMenu, pauseScreen, readyScreen, resultScreen, settingsScreen, soloScreen } from '../ui/screens'
 import type { Settings } from '../ui/settings'
 import { loadSettings, parseSettings, saveSettings } from '../ui/settings'
+import type { Death } from './death'
+import { trackDeath } from './death'
 import type { Frame } from './frame'
 import { HOST_ID, HostSession } from './hostSession'
 import { InputManager } from './input'
@@ -44,6 +46,7 @@ export class Game implements Stage {
   private demoTimer = 0
   private ticking = false
   private frameNow: Frame
+  private death: Death | null = null
   private readonly view: GameView
   private readonly hud: Hud
   private readonly sound = new SoundDirector()
@@ -112,8 +115,8 @@ export class Game implements Stage {
     const { events } = step
     const dt = hold ? 0 : step.dt
     // На экране итогов камера облетает закрашенную арену.
-    this.view.render(this.frameNow, events, dt, this.mode === 'match' ? 'play' : 'orbit')
-    if (this.mode === 'match') this.hud.update(this.frameNow, events, dt)
+    this.view.render(this.frameNow, events, dt, this.mode === 'match' ? 'play' : 'orbit', this.death)
+    if (this.mode === 'match') this.hud.update(this.frameNow, events, dt, this.death)
     // На паузе время стоит, поэтому шаги и бульканье молчат.
     if (this.inMatch) this.sound.update(this.frameNow, events, this.frozen ? 0 : dt)
     else this.sound.menu()
@@ -147,6 +150,7 @@ export class Game implements Stage {
     if (!this.frozen && !hold) this.session.update(dt, this.controls())
     const events = this.session.drain()
     this.frameNow = this.session.frame()
+    this.death = trackDeath(this.death, this.frameNow, events)
     this.react(events)
     return { events, dt }
   }
@@ -181,6 +185,7 @@ export class Game implements Stage {
     if (this.session !== next) this.session.dispose()
     this.session = next
     this.frameNow = next.frame()
+    this.death = null
   }
 
   // ---------- Экраны ----------

@@ -1,3 +1,4 @@
+import type { Death } from '../app/death'
 import type { Frame, SelfView } from '../app/frame'
 import { PLAYER } from '../core/config'
 import type { GameEvent } from '../core/events'
@@ -40,6 +41,10 @@ export class Hud {
   private readonly feed = h('div', { class: 'feed' })
   private readonly big = h('div', { class: 'big' })
   private readonly tip = h('div', { class: 'tip' })
+  private readonly foeName = h('b')
+  private readonly foeGun = h('span')
+  private readonly back = h('p')
+  private readonly killer = h('div', { class: 'killer' }, [h('small', { text: 'Кто вас выбил' }), h('div', {}, [this.foeName, this.foeGun]), this.back])
   private readonly goo = h('div', { class: 'goo' })
   private readonly swim = h('div', { class: 'swim' })
   private readonly arrow = h('div', { class: 'arrow' })
@@ -55,7 +60,7 @@ export class Hud {
     const tube = h('div', { class: 'tube' }, [this.lime, this.berry])
     const top = h('div', { class: 'top' }, [this.limePct, h('div', { class: 'tube-wrap' }, [tube, this.timer, this.goal]), this.berryPct])
     const bottom = h('div', { class: 'bottom' }, [this.hpBox, h('div', { class: 'slots' }, this.slots), this.ammo])
-    root.append(this.goo, this.swim, this.arrow, top, this.cross, this.marker, this.feed, this.big, this.tip, bottom)
+    root.append(this.goo, this.swim, this.arrow, top, this.cross, this.marker, this.feed, this.big, this.tip, this.killer, bottom)
   }
 
   show(on: boolean): void {
@@ -68,12 +73,13 @@ export class Hud {
     this.markerLeft = 0
   }
 
-  update(f: Frame, events: readonly GameEvent[], dt: number): void {
+  update(f: Frame, events: readonly GameEvent[], dt: number, death: Death | null = null): void {
     for (const e of events) this.onEvent(e, f)
     this.updateScore(f)
     this.updateSelf(f.self)
     this.updateCross(f.self)
-    this.updateCenter(f, dt)
+    this.updateCenter(f, dt, death)
+    this.updateKiller(f, death)
     this.updateFeed(dt)
   }
 
@@ -172,7 +178,7 @@ export class Hud {
     this.cross.dataset['gun'] = String(w.current)
   }
 
-  private updateCenter(f: Frame, dt: number): void {
+  private updateCenter(f: Frame, dt: number, death: Death | null): void {
     this.markerLeft -= dt
     if (this.markerLeft <= 0) this.marker.classList.remove('on')
     this.hurtLeft -= dt
@@ -181,10 +187,25 @@ export class Hud {
     this.bigLeft -= dt
     const s = f.self
     if (f.phase === 'countdown') setText(this.big, String(Math.max(1, Math.ceil(f.phaseLeft))))
-    else if (!s.alive && f.phase === 'playing') setText(this.big, `Собираем вас по капле… ${Math.max(1, Math.ceil(s.respawnLeft))}`)
+    else if (!s.alive && f.phase === 'playing') setText(this.big, death ? '' : this.backText(s))
     else if (this.bigLeft <= 0) setText(this.big, '')
     this.big.classList.toggle('long', (this.big.textContent ?? '').length > 14)
     setText(this.tip, this.tipFor(f))
+  }
+
+  private backText(s: SelfView): string {
+    return `Собираем вас по капле… ${Math.max(1, Math.ceil(s.respawnLeft))}`
+  }
+
+  /** Подпись под камерой, которая следит за убийцей. */
+  private updateKiller(f: Frame, death: Death | null): void {
+    const on = death !== null && f.phase === 'playing'
+    this.killer.hidden = !on
+    if (!on) return
+    setText(this.foeName, death.name)
+    setVar(this.killer, '--c', TEAM_LIGHT[death.team])
+    setText(this.foeGun, WEAPONS[death.weapon].name)
+    setText(this.back, this.backText(f.self))
   }
 
   private tipFor(f: Frame): string {

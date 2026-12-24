@@ -6,10 +6,12 @@ import {
   HemisphereLight,
   PCFShadowMap,
   PerspectiveCamera,
+  Quaternion,
   Scene,
   Vector3,
   WebGLRenderer,
 } from 'three'
+import type { Death } from '../app/death'
 import type { ActorView, Frame, SelfView } from '../app/frame'
 import type { Team } from '../core/config'
 import type { GameEvent } from '../core/events'
@@ -21,6 +23,7 @@ import type { ArenaMap } from '../core/map'
 import { Crown } from './crown'
 import { Effects } from './effects'
 import { Jelly } from './jelly'
+import { KillCam } from './killCam'
 import { NameTags } from './nameTags'
 import type { MapScene } from './mapScene'
 import { mapScene } from './mapScene'
@@ -29,6 +32,7 @@ import { ViewModel } from './viewmodel'
 
 const BASE_FOV = 72
 const SLIME_FOV = 84
+const KILL_FOV = 62
 const SUN = new Vector3(14, 26, 17)
 
 interface JellyEntry {
@@ -56,12 +60,16 @@ export class GameView {
   private readonly jellies = new Map<number, JellyEntry>()
   private readonly governor: ResolutionGovernor
   private readonly tmp = new Vector3()
+  private readonly tmpQ = new Quaternion()
   private time = 0
   private eye = 1.45
   private dip = 0
   private dipVel = 0
   private shake = 0
   private deathCam = 0
+  private killCam: { readonly death: Death; readonly cam: KillCam } | null = null
+  /** Куда игрок смотрел перед тем, как его выбили. */
+  private readonly lastLook = new Quaternion()
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -131,18 +139,18 @@ export class GameView {
     this.renderer.compile(this.gun.scene, this.gun.camera)
   }
 
-  render(frame: Frame, events: readonly GameEvent[], dt: number, mode: CameraMode): void {
+  render(frame: Frame, events: readonly GameEvent[], dt: number, mode: CameraMode, death: Death | null = null): void {
     this.time += dt
     const { arena } = this.usePlace(frame.map)
     this.syncJellies(frame, dt, mode)
-    this.placeCamera(frame, dt, mode)
+    this.placeCamera(frame, dt, mode, death)
     for (const e of events) this.play(e, frame, mode)
     this.effects.update(dt, this.camera.position)
     arena.sync(frame.paint)
     const throne = frame.score.mode === 'throne' ? frame.map.throne : null
     arena.setThrone(throne, frame.score.holder)
     this.crown.update(throne, frame.score.holder, this.camera, this.time, dt)
-    this.tags.update(mode === 'play' ? frame.actors : [], frame.self.team, this.camera)
+    this.tags.update(mode === 'play' ? frame.actors : [], frame.self.team, this.camera, frame.map.solids, dt, death?.id)
     this.camera.updateMatrixWorld()
     arena.setSun(this.tmp.copy(SUN).normalize().transformDirection(this.camera.matrixWorldInverse))
     this.renderer.info.reset()
@@ -187,7 +195,7 @@ export class GameView {
     this.jellies.delete(id)
   }
 
-  private placeCamera(f: Frame, dt: number, mode: CameraMode): void {
+  private placeCamera(f: Frame, dt: number, mode: CameraMode, death: Death | null): void {
     const s = f.self
     if (mode === 'orbit') {
       const a = this.time * 0.07 + 0.6
@@ -196,6 +204,7 @@ export class GameView {
       this.setFov(52, dt)
       return
     }
+    if (!s.alive && death) return this.placeKillCam(f, death, dt)
     if (!s.alive) {
       this.deathCam = Math.min(1, this.deathCam + dt * 1.6)
       const d = lookDir(s.yaw, 0)
@@ -206,6 +215,20 @@ export class GameView {
     }
     this.deathCam = 0
     this.placeEye(s, dt)
+  }
+
+  /** Показываем того, кто выбил: сперва поворот к нему, потом полёт следом. */
+  private placeKillCam(f: Frame, death: Death, dt: number): void {
+    if (this.killCam?.death !== death) {
+      this.killCam = { death, cam: new KillCam() }
+      this.lastLook.copy(this.camera.quaternion)
+    }
+    const killer = f.actors.find((a) => a.id === death.id)
+    const { eye, target, turn } = this.killCam.cam.update(f.map.solids, f.self.move.pos, killer, dt)
+    this.camera.position.set(eye.x, eye.y, eye.z)
+    this.camera.lookAt(target.x, target.y, target.z)
+    if (turn < 1) this.camera.quaternion.slerpQuaternions(this.lastLook, this.tmpQ.copy(this.camera.quaternion), turn * turn * (3 - 2 * turn))
+    this.setFov(KILL_FOV, dt)
   }
 
   private placeEye(s: SelfView, dt: number): void {

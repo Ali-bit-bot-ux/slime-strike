@@ -109,6 +109,13 @@ button, input { font: inherit; color: inherit; }
 .big.long { top: 64%; font-size: 38px; -webkit-text-stroke-width: 9px; }
 .tip { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); max-width: 90vw; padding: 7px 16px; font-weight: 600; font-size: 16px; text-align: center; color: var(--milk); background: rgb(43 18 32 / 0.82); border-radius: 12px; }
 .tip:empty { display: none; }
+.killer { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); min-width: 300px; max-width: 90vw; padding: 9px 20px 11px; text-align: center; color: var(--milk); background: rgb(43 18 32 / 0.86); border-radius: 14px; }
+.killer[hidden] { display: none; }
+.killer small { font-weight: 600; font-size: 14px; }
+.killer div { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+.killer b { font-weight: 900; font-size: 28px; line-height: 1.2; color: var(--c); }
+.killer span { font-weight: 600; font-size: 16px; }
+.killer p { margin: 2px 0 0; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; }
 .goo { position: absolute; inset: 0; opacity: var(--k, 0); transition: opacity 0.2s; background:
   radial-gradient(circle at 3% 12%, var(--foe) 0 9vh, transparent 9.3vh), radial-gradient(circle at 98% 82%, var(--foe) 0 11vh, transparent 11.3vh),
   radial-gradient(circle at 1% 74%, var(--foe) 0 6vh, transparent 6.3vh), radial-gradient(circle at 97% 28%, var(--foe) 0 5vh, transparent 5.3vh),
