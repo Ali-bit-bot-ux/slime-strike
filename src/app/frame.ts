@@ -8,6 +8,7 @@ import { isSubmerged } from '../core/movement'
 import type { Coverage, PaintField } from '../core/paint'
 import type { Vec3 } from '../core/vec'
 import type { WeaponId, WeaponState } from '../core/weapons'
+import { botName } from '../i18n'
 
 /** Игрок глазами графики: только то, что нужно нарисовать. */
 export interface ActorView {
@@ -57,7 +58,7 @@ export interface Frame {
 
 export const viewOfActor = (a: Actor, selfId: number, wallNormal: Vec3 | null): ActorView => ({
   id: a.id,
-  name: a.name,
+  name: a.control === 'bot' ? botName(a.name) : a.name,
   team: a.team,
   isSelf: a.id === selfId,
   isBot: a.control === 'bot',

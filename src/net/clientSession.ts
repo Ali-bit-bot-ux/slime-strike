@@ -13,6 +13,7 @@ import { createMoveState, isSubmerged } from '../core/movement'
 import { PaintField } from '../core/paint'
 import { previewShot } from '../core/shots'
 import { getArena } from '../core/world'
+import { botName } from '../i18n'
 import { HostClock } from './clock'
 import type { ActorSnap, ClientMessage, MatchRules, RosterEntry, Snapshot } from './protocol'
 import { ActorTrack } from './track'
@@ -207,7 +208,7 @@ export class ClientSession implements Session {
     const s = p.snap
     return {
       id,
-      name: r.name,
+      name: r.bot ? botName(r.name) : r.name,
       team: r.team,
       isSelf: false,
       isBot: r.bot,

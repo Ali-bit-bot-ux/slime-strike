@@ -5,8 +5,8 @@ import { ClientRoom } from '../net/clientRoom'
 import { HostRoom } from '../net/hostRoom'
 import { joinRoom, openRoom, readCode } from '../net/peerTransport'
 import { NetError } from '../net/transport'
-import { ENDINGS, FAILURES } from '../ui/messages'
-import type { Note } from '../ui/messages'
+import type { Note } from '../i18n'
+import { t } from '../i18n'
 import { joinScreen, lobbyScreen, messageScreen, waitScreen } from '../ui/screens'
 import type { Settings } from '../ui/settings'
 
@@ -63,7 +63,7 @@ export class RoomFlow {
 
   readonly create = (): void => {
     const id = ++this.attempt
-    this.stage.show(waitScreen('Создаём комнату', 'Получаем код у сервера комнат…', this.cancel))
+    this.stage.show(waitScreen(t().room.creating, this.cancel))
     openRoom().then(
       (transport) => {
         if (id !== this.attempt) return transport.close()
@@ -84,12 +84,12 @@ export class RoomFlow {
   private readonly join = (text: string): void => {
     const code = readCode(text)
     if (!code) {
-      this.note({ title: 'Это не похоже на код', text: 'Код комнаты — шесть латинских букв и цифр. Можно вставить и ссылку целиком.' }, () => this.askCode(text))
+      this.note(t().room.badCode, () => this.askCode(text))
       return
     }
     const id = ++this.attempt
     this.code = code
-    this.stage.show(waitScreen('Входим в комнату', 'Соединяемся с создателем. Обычно хватает пары секунд.', this.cancel))
+    this.stage.show(waitScreen(t().room.joining, this.cancel))
     joinRoom(code).then(
       (link) => {
         if (id !== this.attempt) return link.close()
@@ -121,18 +121,18 @@ export class RoomFlow {
   }
 
   private fail(e: unknown): void {
-    this.note(FAILURES[e instanceof NetError ? e.why : 'unknown'], this.toMenu)
+    this.note(t().failures[e instanceof NetError ? e.why : 'unknown'], this.toMenu)
   }
 
   private onEnd(why: EndReason): void {
     this.client = null
     this.clientLobby = null
     this.stage.closeMatch()
-    this.note(ENDINGS[why], this.toMenu)
+    this.note(t().endings[why], this.toMenu)
   }
 
   private note(n: Note, next: () => void): void {
-    this.stage.show(messageScreen(n.title, n.text, 'Понятно', next))
+    this.stage.show(messageScreen(n, t().ok, next))
   }
 
   // ---------- Лобби ----------

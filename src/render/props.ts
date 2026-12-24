@@ -18,6 +18,7 @@ import {
   Vector2,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { onLanguage, t } from '../i18n'
 import { HEX } from './palette'
 import { mergeParts, paintPart, toonModel } from './toon'
 
@@ -164,17 +165,23 @@ const milkLabel = (): CanvasTexture => {
   const c = document.createElement('canvas')
   c.width = c.height = 256
   const ctx = c.getContext('2d')
-  if (ctx) {
+  const tex = new CanvasTexture(c)
+  tex.colorSpace = SRGBColorSpace
+  const write = (): void => {
+    if (!ctx) return
+    const [title, who, whom] = t().milk
+    ctx.clearRect(0, 0, 256, 256)
     ctx.fillStyle = '#e8402f'
     ctx.font = '900 54px "Rubik Variable", sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText('МОЛОКО', 128, 96)
+    ctx.fillText(title ?? '', 128, 96)
     ctx.fillStyle = '#5b2c25'
     ctx.font = '700 25px "Rubik Variable", sans-serif'
-    ctx.fillText('для серьёзных', 128, 148)
-    ctx.fillText('желеек', 128, 180)
+    ctx.fillText(who ?? '', 128, 148)
+    ctx.fillText(whom ?? '', 128, 180)
+    tex.needsUpdate = true
   }
-  const tex = new CanvasTexture(c)
-  tex.colorSpace = SRGBColorSpace
+  write()
+  onLanguage(write)
   return tex
 }

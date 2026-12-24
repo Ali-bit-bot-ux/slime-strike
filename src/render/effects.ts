@@ -17,6 +17,7 @@ import {
 } from 'three'
 import type { Team } from '../core/config'
 import type { Vec3 } from '../core/vec'
+import { onLanguage, t } from '../i18n'
 import { INK, TEAM_HEX, TEAM_LIGHT } from './palette'
 import { TOON_RAMP } from './toon'
 
@@ -45,7 +46,6 @@ interface Word {
   readonly sprite: Sprite
 }
 
-const BURST_WORDS = ['ШЛЁП!', 'ПЛЮХ!', 'БУЛЬК!', 'ЧВЯК!', 'ХЛЮП!', 'ПЛЯМС!']
 const UP = new Vector3(0, 1, 0)
 
 const wordTexture = (text: string): CanvasTexture => {
@@ -80,7 +80,7 @@ export class Effects {
   private readonly streaks: Streak[]
   private readonly streakMesh: InstancedMesh
   private readonly words: Word[]
-  private readonly textures: readonly CanvasTexture[]
+  private textures: readonly CanvasTexture[]
   private nextDrop = 0
   private nextStreak = 0
   private nextWord = 0
@@ -105,7 +105,11 @@ export class Effects {
       }
       this.group.add(mesh)
     }
-    this.textures = BURST_WORDS.map(wordTexture)
+    this.textures = t().bursts.map(wordTexture)
+    onLanguage(() => {
+      for (const old of this.textures) old.dispose()
+      this.textures = t().bursts.map(wordTexture)
+    })
     this.words = Array.from({ length: WORDS }, () => {
       const sprite = new Sprite(new SpriteMaterial({ map: this.textures[0]!, transparent: true, depthTest: false }))
       sprite.visible = false

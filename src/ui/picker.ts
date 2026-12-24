@@ -4,9 +4,10 @@ import { MAP_IDS } from '../core/maps'
 import type { ModeId } from '../core/mode'
 import { MODE_IDS } from '../core/mode'
 import { getArena } from '../core/world'
+import { t } from '../i18n'
 import { INK, LOOK_HEX } from '../render/palette'
 import { h } from './dom'
-import { MAP_NAME, MODE_NAME, modeRule } from './names'
+import { modeRule } from './names'
 
 /** Правила матча, которые выбирает игрок. */
 export interface MatchChoice {
@@ -18,10 +19,11 @@ export interface MatchChoice {
 
 export type Pick = (patch: Partial<MatchChoice>) => void
 
-const SIZES = [[1, '1 на 1'], [2, '2 на 2'], [3, '3 на 3']] as const
-const LEVELS: readonly (readonly [Difficulty, string])[] = [['easy', 'Сонные'], ['normal', 'Бодрые'], ['hard', 'Злые']]
+const SIZES = [1, 2, 3] as const
+const LEVELS: readonly Difficulty[] = ['easy', 'normal', 'hard']
 
-const group = <T extends string | number>(
+/** Ряд кнопок, из которых нажата одна. */
+export const group = <T extends string | number>(
   kind: string,
   options: readonly (readonly [T, Node | string])[],
   value: T,
@@ -57,12 +59,13 @@ export const mapPlan = (id: MapId): SVGElement => {
   return svg
 }
 
-const mapFace = (id: MapId): Node => h('span', {}, [mapPlan(id), MAP_NAME[id]])
+const mapFace = (id: MapId): Node => h('span', {}, [mapPlan(id), t().maps[id]])
 
 const field = (label: string, ...children: readonly Node[]): HTMLElement => h('div', { class: 'field' }, [label, ...children])
 
 /** Режим, карта, размер команд и боты. */
 export const matchPicker = (c: MatchChoice, pick: Pick): HTMLElement => {
+  const { picker: say, modes } = t()
   let now = c
   const rule = h('p', { class: 'hint rule', attrs: { 'aria-live': 'polite' } })
   const tell = () => (rule.textContent = modeRule(now.mode, now.teamSize))
@@ -73,10 +76,10 @@ export const matchPicker = (c: MatchChoice, pick: Pick): HTMLElement => {
   }
   tell()
   return h('div', { class: 'picker' }, [
-    field('Режим', group('seg', MODE_IDS.map((id) => [id, MODE_NAME[id]] as const), c.mode, 'Режим', (mode) => change({ mode })), rule),
-    field('Карта', group('maps', MAP_IDS.map((id) => [id, mapFace(id)] as const), c.map, 'Карта', (map) => change({ map }))),
-    field('Размер команд', group('seg', SIZES, c.teamSize as 1 | 2 | 3, 'Размер команд', (teamSize) => change({ teamSize }))),
-    field('Боты', group('seg', LEVELS, c.difficulty, 'Сложность ботов', (difficulty) => change({ difficulty }))),
+    field(say.mode, group('seg', MODE_IDS.map((id) => [id, modes[id]] as const), c.mode, say.mode, (mode) => change({ mode })), rule),
+    field(say.map, group('maps', MAP_IDS.map((id) => [id, mapFace(id)] as const), c.map, say.map, (map) => change({ map }))),
+    field(say.size, group('seg', SIZES.map((n) => [n, say.versus(n)] as const), c.teamSize as 1 | 2 | 3, say.size, (teamSize) => change({ teamSize }))),
+    field(say.bots, group('seg', LEVELS.map((id) => [id, say.levels[id]] as const), c.difficulty, say.difficulty, (difficulty) => change({ difficulty }))),
   ])
 }
 
@@ -84,5 +87,5 @@ export const matchPicker = (c: MatchChoice, pick: Pick): HTMLElement => {
 export const matchSummary = (c: MatchChoice): HTMLElement =>
   h('div', { class: 'summary' }, [
     mapPlan(c.map),
-    h('div', {}, [h('b', { text: `${MODE_NAME[c.mode]}, карта «${MAP_NAME[c.map]}»` }), h('p', { text: modeRule(c.mode, c.teamSize) })]),
+    h('div', {}, [h('b', { text: t().picker.summary(t().modes[c.mode], t().maps[c.map]) }), h('p', { text: modeRule(c.mode, c.teamSize) })]),
   ])

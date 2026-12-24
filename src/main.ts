@@ -1,6 +1,8 @@
 import './ui/styles.css'
 import { Game } from './app/game'
+import { language, onLanguage, setLanguage, t } from './i18n'
 import { messageScreen } from './ui/screens'
+import { loadSettings } from './ui/settings'
 
 const byId = (id: string): HTMLElement => {
   const el = document.getElementById(id)
@@ -16,6 +18,10 @@ const loadFont = async (): Promise<void> => {
 
 const boot = async (): Promise<void> => {
   const ui = byId('ui')
+  const tellPage = (): void => void (document.documentElement.lang = language())
+  setLanguage(loadSettings().lang)
+  onLanguage(tellPage)
+  tellPage()
   await loadFont()
   try {
     const game = new Game(byId('game') as HTMLCanvasElement, byId('hud'), ui)
@@ -24,12 +30,7 @@ const boot = async (): Promise<void> => {
   } catch (error) {
     console.error('Игра не запустилась:', error)
     ui.replaceChildren(
-      messageScreen(
-        'Не получилось запустить 3D',
-        'Браузер не дал доступ к WebGL 2. Обновите его или включите аппаратное ускорение в настройках, затем перезагрузите страницу.',
-        'Перезагрузить',
-        () => location.reload(),
-      ),
+      messageScreen(t().crash, t().crash.reload, () => location.reload()),
     )
   }
 }

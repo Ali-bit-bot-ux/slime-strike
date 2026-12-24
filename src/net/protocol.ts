@@ -187,7 +187,7 @@ export const decodeClient = (data: unknown): ClientMessage | null => {
   switch (o['t']) {
     case 'hello': {
       const version = int(o['version'], 0, 1e6)
-      return version === null ? null : { t: 'hello', version, name: cleanName(o['name']) || 'Желейка' }
+      return version === null ? null : { t: 'hello', version, name: cleanName(o['name']) || 'Slime' }
     }
     case 'state': {
       const report = readReport(o)

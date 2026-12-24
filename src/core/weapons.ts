@@ -7,7 +7,6 @@ export type WeaponId = 0 | 1 | 2
 export const WEAPON_IDS: readonly WeaponId[] = [0, 1, 2]
 
 export interface WeaponSpec {
-  readonly name: string
   readonly mag: number
   readonly reserve: number
   readonly interval: number
@@ -34,7 +33,6 @@ export interface WeaponSpec {
 
 export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
   {
-    name: 'Плюйкалаш',
     mag: 30,
     reserve: 90,
     interval: 0.1,
@@ -54,7 +52,6 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
     paint: 0.72,
   },
   {
-    name: 'Бабахалка',
     mag: 6,
     reserve: 24,
     interval: 0.85,
@@ -70,7 +67,6 @@ export const WEAPONS: readonly [WeaponSpec, WeaponSpec, WeaponSpec] = [
     paint: 0.68,
   },
   {
-    name: 'Соломинка',
     mag: 5,
     reserve: 15,
     interval: 1.25,

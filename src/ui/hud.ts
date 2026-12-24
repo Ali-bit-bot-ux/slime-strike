@@ -5,15 +5,13 @@ import type { GameEvent } from '../core/events'
 import { MODES } from '../core/mode'
 import { wrapAngle } from '../core/vec'
 import { WEAPONS, currentSpread } from '../core/weapons'
-import { TEAM_HEX, TEAM_LIGHT, TEAM_NAME } from '../render/palette'
+import { onLanguage, t } from '../i18n'
+import { TEAM_HEX, TEAM_LIGHT } from '../render/palette'
 import { clock, h, setText, setVar } from './dom'
 import { goalText, modeTask, scoreText } from './names'
 
 const FEED_LIFE = 5
 const FOV_SCALE = 0.5 / Math.tan((72 * Math.PI) / 360)
-
-/** Звук вместо глагола: имена игроков не нужно склонять. */
-const POP_SOUNDS: readonly string[] = ['шлёп', 'плюх', 'чвяк', 'хлюп', 'бульк', 'плямс']
 
 interface FeedLine {
   readonly el: HTMLElement
@@ -32,19 +30,22 @@ export class Hud {
   private readonly cross = h('div', { class: 'cross' }, ['t', 'r', 'b', 'l'].map((c) => h('i', { class: c })).concat(h('i', { class: 'dot' })))
   private readonly marker = h('div', { class: 'marker' }, [h('i'), h('i'), h('i'), h('i')])
   private readonly hp = h('b')
-  private readonly hpBox = h('div', { class: 'hp card' }, [h('span', { class: 'hp-fill' }), h('small', { text: 'желе' }), this.hp])
+  private readonly hpName = h('small')
+  private readonly hpBox = h('div', { class: 'hp card' }, [h('span', { class: 'hp-fill' }), this.hpName, this.hp])
   private readonly mag = h('b')
   private readonly reserve = h('span')
   private readonly gunName = h('small')
   private readonly ammo = h('div', { class: 'ammo card' }, [h('div', { class: 'jar' }, [h('i')]), h('div', {}, [this.gunName, h('p', {}, [this.mag, this.reserve])])])
-  private readonly slots = WEAPONS.map((w, i) => h('div', { class: 'slot' }, [h('kbd', { text: String(i + 1) }), w.name]))
+  private readonly slotNames = WEAPONS.map(() => h('span'))
+  private readonly slots = this.slotNames.map((name, i) => h('div', { class: 'slot' }, [h('kbd', { text: String(i + 1) }), name]))
   private readonly feed = h('div', { class: 'feed' })
   private readonly big = h('div', { class: 'big' })
   private readonly tip = h('div', { class: 'tip' })
   private readonly foeName = h('b')
   private readonly foeGun = h('span')
   private readonly back = h('p')
-  private readonly killer = h('div', { class: 'killer' }, [h('small', { text: 'Кто вас выбил' }), h('div', {}, [this.foeName, this.foeGun]), this.back])
+  private readonly killerTitle = h('small')
+  private readonly killer = h('div', { class: 'killer' }, [this.killerTitle, h('div', {}, [this.foeName, this.foeGun]), this.back])
   private readonly goo = h('div', { class: 'goo' })
   private readonly swim = h('div', { class: 'swim' })
   private readonly arrow = h('div', { class: 'arrow' })
@@ -60,7 +61,17 @@ export class Hud {
     const tube = h('div', { class: 'tube' }, [this.lime, this.berry])
     const top = h('div', { class: 'top' }, [this.limePct, h('div', { class: 'tube-wrap' }, [tube, this.timer, this.goal]), this.berryPct])
     const bottom = h('div', { class: 'bottom' }, [this.hpBox, h('div', { class: 'slots' }, this.slots), this.ammo])
+    this.label()
+    onLanguage(() => this.label())
     root.append(this.goo, this.swim, this.arrow, top, this.cross, this.marker, this.feed, this.big, this.tip, this.killer, bottom)
+  }
+
+  /** Подписи, которые не меняются в бою. */
+  private label(): void {
+    const { hud, guns } = t()
+    setText(this.hpName, hud.health)
+    setText(this.killerTitle, hud.killer)
+    this.slotNames.forEach((el, i) => setText(el, guns[i] ?? ''))
   }
 
   show(on: boolean): void {
@@ -88,7 +99,7 @@ export class Hud {
     if (e.k === 'hit' && e.by === me) this.hitMarker(e.head, false)
     if (e.k === 'hit' && e.to === me) this.hurt(e.by, f)
     if (e.k === 'kill') this.onKill(e, f)
-    if (e.k === 'phase' && e.phase === 'playing') this.shout('Плюхаем!', 1.1)
+    if (e.k === 'phase' && e.phase === 'playing') this.shout(t().hud.start, 1.1)
   }
 
   private hitMarker(head: boolean, kill: boolean): void {
@@ -114,7 +125,8 @@ export class Hud {
     const to = f.actors.find((a) => a.id === e.to)
     if (!by || !to) return
     if (e.by === f.self.id) this.hitMarker(e.head, true)
-    const sound = e.head ? 'прямо в глаз' : POP_SOUNDS[this.phraseAt++ % POP_SOUNDS.length]!
+    const { headshot, pops } = t().hud
+    const sound = e.head ? headshot : pops[this.phraseAt++ % pops.length]!
     const name = (a: typeof by) => h('b', { text: a.name, attrs: { style: `color:${TEAM_LIGHT[a.team]}` } })
     const mine = e.by === f.self.id || e.to === f.self.id
     const el = h('div', { class: `line${mine ? ' mine' : ''}` }, [name(by), h('i', { text: sound }), name(to)])
@@ -157,7 +169,7 @@ export class Hud {
     setText(this.hp, String(Math.max(0, Math.ceil(s.hp))))
     setVar(this.hpBox, '--k', (Math.max(0, s.hp) / PLAYER.maxHp).toFixed(3))
     this.hpBox.classList.toggle('low', s.alive && s.hp < 35)
-    setText(this.gunName, w.reloadLeft > 0 ? 'Перезарядка…' : spec.name)
+    setText(this.gunName, w.reloadLeft > 0 ? t().hud.reloading : (t().guns[w.current] ?? ''))
     setText(this.mag, String(Math.floor(w.mag[w.current])))
     setText(this.reserve, ` / ${Math.floor(w.reserve[w.current])}`)
     const share = w.reloadLeft > 0 ? 1 - w.reloadLeft / spec.reload : w.mag[w.current] / spec.mag
@@ -194,7 +206,7 @@ export class Hud {
   }
 
   private backText(s: SelfView): string {
-    return `Собираем вас по капле… ${Math.max(1, Math.ceil(s.respawnLeft))}`
+    return t().hud.respawn(Math.max(1, Math.ceil(s.respawnLeft)))
   }
 
   /** Подпись под камерой, которая следит за убийцей. */
@@ -204,19 +216,19 @@ export class Hud {
     if (!on) return
     setText(this.foeName, death.name)
     setVar(this.killer, '--c', TEAM_LIGHT[death.team])
-    setText(this.foeGun, WEAPONS[death.weapon].name)
+    setText(this.foeGun, t().guns[death.weapon] ?? '')
     setText(this.back, this.backText(f.self))
   }
 
   private tipFor(f: Frame): string {
     const s = f.self
-    if (f.phase === 'countdown') return `Вы за команду «${TEAM_NAME[s.team]}». ${modeTask(f.score)}`
+    if (f.phase === 'countdown') return t().hud.side(t().teams[s.team], modeTask(f.score))
     if (!s.alive || f.phase !== 'playing') return ''
     if (s.move.form === 'slime') return ''
     const w = s.weapon
-    if (w.mag[w.current] < 1 && w.reserve[w.current] < 1) return 'Краска кончилась: зажмите Shift на своей краске'
-    if (s.move.footing === 'enemy') return 'Липко! Перекрасьте пол под собой'
-    if (f.phaseLeft > MODES[f.score.mode].duration - 14) return 'Shift на своей краске: нырнуть слизью'
+    if (w.mag[w.current] < 1 && w.reserve[w.current] < 1) return t().hud.empty
+    if (s.move.footing === 'enemy') return t().hud.sticky
+    if (f.phaseLeft > MODES[f.score.mode].duration - 14) return t().hud.dive
     return ''
   }
 

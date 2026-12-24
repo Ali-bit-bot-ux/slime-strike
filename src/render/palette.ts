@@ -9,7 +9,6 @@ import type { Look } from '../core/map'
 export const TEAM_HEX: Readonly<Record<Team, string>> = { 1: '#a6ee00', 2: '#6a35ff' }
 export const TEAM_DARK: Readonly<Record<Team, string>> = { 1: '#5f9c00', 2: '#3d15b8' }
 export const TEAM_LIGHT: Readonly<Record<Team, string>> = { 1: '#d8ff6b', 2: '#a98bff' }
-export const TEAM_NAME: Readonly<Record<Team, string>> = { 1: 'Лайм', 2: 'Черника' }
 
 export const INK = '#2b1220'
 export const HEX = {

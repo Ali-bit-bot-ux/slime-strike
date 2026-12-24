@@ -8,7 +8,8 @@ import { createRng } from './rng'
 import type { WeaponId } from './weapons'
 import type { World } from './world'
 
-const NAMES: readonly string[] = [
+/** Эти имена ходят по сети, поэтому список не меняем: на своём языке бота показывает уже экран. */
+export const BOT_NAMES: readonly string[] = [
   'Желатиныч',
   'Холодец',
   'Кисель Петрович',
@@ -51,8 +52,8 @@ export class BotSquad {
     const id = this.nextId++
     const n = id - BOT_ID_FROM
     const used = new Set(this.world.actors.map((a) => a.name))
-    const shift = this.seed % NAMES.length
-    const name = NAMES.map((_, i) => NAMES[(i + shift + n) % NAMES.length]!).find((x) => !used.has(x)) ?? `Бот ${n + 1}`
+    const shift = this.seed % BOT_NAMES.length
+    const name = BOT_NAMES.map((_, i) => BOT_NAMES[(i + shift + n) % BOT_NAMES.length]!).find((x) => !used.has(x)) ?? `Бот ${n + 1}`
     const inTeam = this.world.teamCount(team, 'bot')
     const weapon = ([0, 1, 2] as const)[(inTeam + this.seed) % 3] as WeaponId
     const nav = getNav(this.world.map)

@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import type { MatchScore } from '../src/core/mode'
+import { setLanguage } from '../src/i18n'
 import { goalText, modeRule, modeTask, scoreText, verdict } from '../src/ui/names'
 import { parseSettings } from '../src/ui/settings'
+
+beforeAll(() => setLanguage('ru'))
 
 const score = (over: Partial<MatchScore>): MatchScore => ({ mode: 'paint', lime: 0, berry: 0, goal: 0, holder: 0, ...over })
 

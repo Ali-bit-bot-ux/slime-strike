@@ -2,13 +2,13 @@ import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 
 /** Настоящий Chrome с видеокартой: так видно честный FPS и работает захват мыши. */
-export const launch = async ({ width = 1280, height = 720 } = {}) => {
+export const launch = async ({ width = 1280, height = 720, locale = 'ru-RU' } = {}) => {
   const browser = await chromium.launch({
     channel: 'chrome',
     headless: true,
     args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'],
   })
-  const context = await browser.newContext({ viewport: { width, height } })
+  const context = await browser.newContext({ viewport: { width, height }, locale })
   return { browser, context }
 }
 

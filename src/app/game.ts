@@ -3,12 +3,14 @@ import type { PlayerInput } from '../core/actor'
 import { BERRY, LIME, PAINT } from '../core/config'
 import type { GameEvent } from '../core/events'
 import { leaderOf } from '../core/mode'
+import type { Lang } from '../i18n'
+import { setLanguage, t } from '../i18n'
 import { cleanName } from '../net/names'
 import { GameView } from '../render/gameView'
 import { Hud } from '../ui/hud'
 import { helpScreen, mainMenu, pauseScreen, readyScreen, resultScreen, settingsScreen, soloScreen } from '../ui/screens'
 import type { Settings } from '../ui/settings'
-import { loadSettings, parseSettings, saveSettings } from '../ui/settings'
+import { loadSettings, parseSettings, saveSettings, withLanguage } from '../ui/settings'
 import type { Death } from './death'
 import { trackDeath } from './death'
 import type { Frame } from './frame'
@@ -176,7 +178,7 @@ export class Game implements Stage {
 
   private onEnd(): void {
     if (this.mode === 'menu') return this.swapSession(this.demo())
-    this.hud.shout('Стоп, краска!', 2)
+    this.hud.shout(t().hud.stop, 2)
     const ended = this.session
     window.setTimeout(() => this.mode === 'match' && this.session === ended && this.showResults(), RESULT_DELAY)
   }
@@ -221,6 +223,23 @@ export class Game implements Stage {
     saveSettings(this.settings)
   }
 
+  private speak(lang: Lang): void {
+    this.settings = withLanguage(this.settings, lang)
+    setLanguage(lang)
+    // На паузе картинка стоит: пусть новые подписи появятся сразу.
+    this.pacer.wake()
+    saveSettings(this.settings)
+  }
+
+  /** Экран настроек, который после смены языка открывается заново уже на нём. */
+  private openSettings(back: () => void): void {
+    const speak = (lang: Lang): void => {
+      this.speak(lang)
+      this.openSettings(back)
+    }
+    this.show(settingsScreen(this.settings, this.change, speak, back))
+  }
+
   /** Новая карта готовится не мгновенно, поэтому сначала даём кнопке нажаться. */
   private refreshDemo(): void {
     window.clearTimeout(this.demoTimer)
@@ -233,9 +252,13 @@ export class Game implements Stage {
         solo: () => this.show(soloScreen(this.settings, this.change, this.startSolo, this.showMenu)),
         create: this.rooms.create,
         join: () => this.rooms.askCode(),
-        settings: () => this.show(settingsScreen(this.settings, this.change, this.showMenu)),
+        settings: () => this.openSettings(this.showMenu),
         help: () => this.show(helpScreen(this.showMenu)),
         change: this.change,
+        speak: (lang) => {
+          this.speak(lang)
+          this.showMenu()
+        },
       }),
     )
   }
@@ -293,7 +316,7 @@ export class Game implements Stage {
     this.paused = true
     const settings = (): void => {
       window.clearTimeout(this.relock)
-      this.show(settingsScreen(this.settings, this.change, open))
+      this.openSettings(open)
     }
     const open = (): void => this.show(pauseScreen(this.rooms.active, this.resume, settings, this.leaveMatch))
     open()

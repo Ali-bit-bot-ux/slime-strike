@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+
 type Child = Node | string | null | false
 
 interface Props {
@@ -37,7 +39,10 @@ export const setVar = (el: HTMLElement, name: string, value: string): void => {
   if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value)
 }
 
-export const percent = (v: number): string => `${(v * 100).toFixed(1).replace('.', ',')}%`
+/** Дробь с запятой или точкой, как принято в языке. */
+export const decimal = (v: number, digits: number): string => v.toFixed(digits).replace('.', t().decimal)
+
+export const percent = (v: number): string => `${decimal(v * 100, 1)}%`
 
 export const clock = (seconds: number): string => {
   const s = Math.max(0, Math.ceil(seconds))
