@@ -153,7 +153,8 @@ export class GameView {
       this.renderer.clearDepth()
       this.renderer.render(this.gun.scene, this.gun.camera)
     }
-    this.governor.tick()
+    // Меню и пауза намеренно рисуются реже, по ним о видеокарте не судим.
+    if (mode === 'play' && dt > 0) this.governor.tick()
   }
 
   private syncJellies(frame: Frame, dt: number, mode: CameraMode): void {

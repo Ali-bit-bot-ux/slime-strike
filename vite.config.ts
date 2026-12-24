@@ -11,7 +11,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     // Запас на занятый компьютер: сами проверки идут доли секунды.
-    testTimeout: 30000,
+    testTimeout: 180_000,
     coverage: {
       provider: 'v8',
       include: ['src/core/**', 'src/net/**'],

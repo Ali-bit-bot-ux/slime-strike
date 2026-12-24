@@ -12,6 +12,7 @@ import { loadSettings, parseSettings, saveSettings } from '../ui/settings'
 import type { Frame } from './frame'
 import { HOST_ID, HostSession } from './hostSession'
 import { InputManager } from './input'
+import { Pacer, Presence, paceOf } from './pace'
 import type { Stage } from './roomFlow'
 import { RoomFlow, devDuration, invitedCode } from './roomFlow'
 import type { Session } from './session'
@@ -41,11 +42,14 @@ export class Game implements Stage {
   private lastDraw = performance.now()
   private relock = 0
   private demoTimer = 0
+  private ticking = false
   private frameNow: Frame
   private readonly view: GameView
   private readonly hud: Hud
   private readonly sound = new SoundDirector()
   private readonly input: InputManager
+  private readonly pacer = new Pacer()
+  private readonly presence = new Presence()
   private readonly rooms: RoomFlow
   private readonly ui: HTMLElement
 
@@ -70,7 +74,7 @@ export class Game implements Stage {
     if (code) this.rooms.askCode(code)
     else this.showMenu()
     requestAnimationFrame(this.loop)
-    startTicker(this.backgroundTick)
+    window.addEventListener('resize', () => this.pacer.wake())
     // Ссылку-приглашение вставили в уже открытую вкладку: страница при этом не перезагружается.
     window.addEventListener('hashchange', () => {
       const invite = invitedCode()
@@ -92,8 +96,21 @@ export class Game implements Stage {
 
   private readonly loop = (now: number): void => {
     requestAnimationFrame(this.loop)
+    this.keepTicking()
+    const { away, idleMs } = this.presence
+    // Ушёл из одиночного матча, не нажав «В бой»: это та же пауза.
+    const frozen = this.frozen || (away && !this.online)
+    const pace = paceOf({ fighting: this.mode === 'match', frozen, away, idleMs })
+    // Бой за спиной меню и забытые итоги никому не нужны, а матч с друзьями ждать не может.
+    const hold = pace === 'still' && !this.online
+    const due = this.pacer.due(now, pace)
+    // Стоящее время не копится, иначе после паузы боты прыгнули бы вперёд.
+    if (!due && hold) this.last = now
+    if (!due) return
     this.lastDraw = performance.now()
-    const { events, dt } = this.advance(now)
+    const step = this.advance(now, hold)
+    const { events } = step
+    const dt = hold ? 0 : step.dt
     // На экране итогов камера облетает закрашенную арену.
     this.view.render(this.frameNow, events, dt, this.mode === 'match' ? 'play' : 'orbit')
     if (this.mode === 'match') this.hud.update(this.frameNow, events, dt)
@@ -105,17 +122,29 @@ export class Game implements Stage {
   /** Вкладка свёрнута: матч по сети продолжаем считать, но не рисуем. */
   private readonly backgroundTick = (): void => {
     const now = performance.now()
-    if (now - this.lastDraw > FRAME_GAP && this.rooms.active) this.advance(now)
+    if (now - this.lastDraw > FRAME_GAP && this.online) this.advance(now)
+  }
+
+  /** Фоновые такты нужны только комнатам, до первой комнаты их нет. */
+  private keepTicking(): void {
+    if (this.ticking || !this.rooms.active) return
+    this.ticking = true
+    startTicker(this.backgroundTick)
+  }
+
+  /** Идёт матч с живыми людьми: останавливать его нельзя. */
+  private get online(): boolean {
+    return this.inMatch && this.rooms.active
   }
 
   private get frozen(): boolean {
     return this.paused && !this.rooms.active
   }
 
-  private advance(now: number): { readonly events: readonly GameEvent[]; readonly dt: number } {
+  private advance(now: number, hold = false): { readonly events: readonly GameEvent[]; readonly dt: number } {
     const dt = Math.min(MAX_FRAME, Math.max(0, (now - this.last) / 1000))
     this.last = now
-    if (!this.frozen) this.session.update(dt, this.controls())
+    if (!this.frozen && !hold) this.session.update(dt, this.controls())
     const events = this.session.drain()
     this.frameNow = this.session.frame()
     this.react(events)
@@ -217,6 +246,8 @@ export class Game implements Stage {
   enterMatch(session: Session): void {
     this.swapSession(session)
     this.mode = 'match'
+    // Гость мог свернуть вкладку ещё до начала: кадров там нет, а такты уже нужны.
+    this.keepTicking()
     this.paused = false
     this.input.selectWeapon(0)
     this.faceCenter()

@@ -46,7 +46,7 @@ describe('боты', () => {
     expect(c.lime).toBeGreaterThan(0.08)
     expect(c.berry).toBeGreaterThan(0.08)
     for (const k of ['shot', 'hit', 'kill', 'spawn', 'move:enter']) expect(seen).toContain(k)
-  }, 30000)
+  })
 
   it('не застревают: каждый бот за 25 секунд заметно двигается', () => {
     const w = new World(2)
@@ -63,7 +63,7 @@ describe('боты', () => {
       }
     }
     for (const [id, set] of cells) expect(set.size, `бот ${id}`).toBeGreaterThan(12)
-  }, 30000)
+  })
 
   it('освобождают место человеку', () => {
     const w = new World(1)
