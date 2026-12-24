@@ -35,6 +35,7 @@ export const HEX = {
   glass: '#b9dde6',
   glassLine: '#7db4c4',
   coral: '#ff6b4a',
+  gold: '#ffb31a',
   rose: '#ff8fa3',
   tomato: '#e8402f',
   skyLow: '#ffe9cf',
@@ -58,7 +59,7 @@ export const LOOK_HEX: Readonly<Record<Look, string>> = {
   glass: HEX.glass,
 }
 
-/** Трон, на котором никто не сидит. */
-export const THRONE_FREE = HEX.coral
+/** Трон, на котором никто не сидит. Золото видно и на розовом небе «Подноса», где красная корона терялась. */
+export const THRONE_FREE = HEX.gold
 
 export const color = (hex: string): Color => new Color(hex)
